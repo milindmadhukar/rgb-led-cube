@@ -7,3 +7,6 @@
 
 __pycache__/
 .venv/
+
+# PlatformIO build output for the bench tester
+/tools/led-tester/.pio/
