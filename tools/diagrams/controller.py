@@ -1,322 +1,511 @@
-"""Controller-board drawings for the RGB LED Cube.
+"""Controller-board perfboard layout for the RGB LED Cube.
 
-    uv run --with matplotlib tools/diagrams/controller.py docs/attachments
+    uv run --with matplotlib tools/diagrams/controller.py docs/attachments [--rows 0.9] [--wire-list]
 
-Writes cube-controller-wiring.png (pictorial wiring, true pin order) and
-cube-controller-perfboard.png (placement on a 7x9 cm perfboard).
+Writes, for a 7 x 9 cm perfboard (30 columns x 24 rows of holes), both seen from the parts side:
+  cube-controller-perfboard.png   which part goes in which hole
+  cube-controller-wiring.png      the same, plus every connection drawn hole to hole and numbered
+--wire-list prints the numbered wire list as Markdown, for the Obsidian note.
+--rows 0.9 redraws for an ESP32 whose header rows are 0.9" (9 holes) apart instead of 1.0".
+
+Holes are named like a chessboard: a row letter (A = top row, X = bottom row) and a column
+number (1 = left, 30 = right), as seen from the parts side.
+Everything below is in hole coordinates: x = 0..29 left to right, y = 0..23 bottom to top.
 """
+import math
 import sys
 from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import Circle, FancyBboxPatch, Rectangle
+from matplotlib.patches import Circle, FancyBboxPatch, Rectangle, Wedge
 
-OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "."); OUT.mkdir(parents=True, exist_ok=True)
+args = [a for a in sys.argv[1:]]
+WIRE_LIST = "--wire-list" in args
+ROW_GAP = 9 if ("--rows" in args and args[args.index("--rows") + 1] == "0.9") else 10
+pos = [a for i, a in enumerate(args) if not a.startswith("--") and (i == 0 or args[i - 1] != "--rows")]
+OUT = Path(pos[0] if pos else "."); OUT.mkdir(parents=True, exist_ok=True)
+
+C, R = 30, 24
+LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWX"
 INK, MUTED = "#1f2328", "#6e7781"
-RED, BLK, DATA, MIC, BTN, WARN, UI = "#cf222e", "#24292f", "#0969da", "#8250df", "#1a7f37", "#bf8700", "#d4580b"
-FILL = {DATA: "#ddf4ff", MIC: "#fbefff", BTN: "#dafbe1", RED: "#fff1f1", BLK: "#eaeef2", UI: "#fff1e5"}
+RED, BLK, BLUE, PURP, ORNG, GRN, GOLD = "#cf222e", "#24292f", "#0969da", "#8250df", "#d4580b", "#1a7f37", "#bf8700"
+BARE_EDGE, BARE = "#57606a", "#d0d7de"
 plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 9, "text.color": INK})
 
 
-def save(fig, name):
-    fig.savefig(OUT / name, dpi=150, bbox_inches="tight", pad_inches=0.25, facecolor="white")
-    plt.close(fig)
-    print("wrote", OUT / name)
+def hole(p):
+    x, y = p
+    return f"{LETTERS[R - 1 - round(y)]}{round(x) + 1}"
 
 
-# =============================================================================== wiring
-def wiring():
-    fig, ax = plt.subplots(figsize=(22, 13.6))
-    ax.set_xlim(-0.5, 31.3); ax.set_ylim(-3.4, 15.6); ax.set_aspect("equal"); ax.axis("off")
-    ax.set_title("Controller board wiring: true pin order. Power drawn as wires; every signal pin is tagged with "
-                 "its destination", fontsize=14, fontweight="bold")
-    P = {}
-    W, UX, EX0, EX1, RX = 3.2, 15.6, 6.4, 9.4, 25.0
-
-    def pin(name, x, y, label="", side="in_R", col=INK, fs=8, dot=True):
-        P[name] = (x, y)
-        if dot:
-            ax.add_patch(Circle((x, y), 0.12, fc="#d4a017", ec=INK, lw=0.8, zorder=6))
-        if label:
-            dx = 0.22 if side == "in_R" else -0.22
-            ax.text(x + dx, y, label, ha="left" if side == "in_R" else "right", va="center", fontsize=fs, color=col,
-                    zorder=7, family="DejaVu Sans Mono", fontweight="bold")
-
-    def tag(name, text, col, side, length=0.45):
-        x, y = P[name]
-        sx = x - length if side == "L" else x + length
-        ax.plot([x, sx], [y, y], color=col, lw=2, zorder=5)
-        ax.text(sx + (-0.08 if side == "L" else 0.08), y, text, ha="right" if side == "L" else "left", va="center",
-                fontsize=7.6, color=col, zorder=7, bbox=dict(boxstyle="round,pad=0.22", fc=FILL[col], ec=col, lw=1))
-
-    def poly(pts, col, lw=2.0):
-        xs, ys = zip(*[P[p] if isinstance(p, str) else p for p in pts])
-        ax.plot(xs, ys, color=col, lw=lw, zorder=4, solid_capstyle="round", solid_joinstyle="round")
-
-    # rails
-    ax.plot([0.0, 30.2], [15.0, 15.0], color=RED, lw=4, zorder=3)
-    ax.text(30.3, 15.0, "+5V", color=RED, va="center", fontweight="bold")
-    ax.plot([0.0, 30.2], [14.4, 14.4], color=BLK, lw=4, zorder=3)
-    ax.text(30.3, 14.4, "GND", color=BLK, va="center", fontweight="bold")
-
-    # J1 + C1
-    ax.add_patch(FancyBboxPatch((0.1, 12.4), 1.6, 1.3, boxstyle="round,pad=0.02", fc="#fff1f1", ec=RED, lw=1.4))
-    pin("J1+", 0.5, 13.0); pin("J1-", 1.3, 13.0)
-    ax.text(0.5, 13.3, "+5V", ha="center", fontsize=7, color=RED); ax.text(1.3, 13.3, "GND", ha="center", fontsize=7)
-    ax.text(0.9, 12.2, "J1 power in\n(1 A fuse)", ha="center", va="top", fontsize=7.5, color=MUTED)
-    poly(["J1+", (0.5, 15.0)], RED, 2.4); poly(["J1-", (1.3, 14.4)], BLK, 2.4)
-    ax.add_patch(Rectangle((3.6, 14.55), 0.5, 0.3, fc="#ddf4ff", ec=DATA, zorder=5))
-    ax.plot([3.85, 3.85], [14.85, 15.0], color=RED, lw=1.5); ax.plot([3.85, 3.85], [14.55, 14.4], color=BLK, lw=1.5)
-    ax.text(4.2, 14.7, "C1 470 µF (− to GND)", fontsize=7.5, color=DATA, va="center")
-
-    # ESP32 DevKit V1
-    ax.add_patch(FancyBboxPatch((EX0, 0.9), EX1 - EX0, 11.4, boxstyle="round,pad=0.05", fc="#1e3a5f", ec=INK,
-                                lw=1.5, zorder=2))
-    ax.add_patch(Rectangle((EX0 + 0.8, 9.0), 1.4, 3.0, fc="#c0c4c8", ec=INK, zorder=3))
-    ax.text(EX0 + 1.5, 10.5, "WROOM\n-32", ha="center", va="center", fontsize=7.5, zorder=4)
-    ax.add_patch(Rectangle((EX0 + 1.05, 0.45), 0.9, 0.6, fc="#c0c4c8", ec=INK, zorder=3))
-    ax.text(EX0 + 1.5, 0.15, "USB → back wall", ha="center", va="top", fontsize=7.5, color=MUTED)
-    ax.text(EX0 + 1.5, 5.0, "ESP32\nDevKit V1\n30-pin\n\nin 2× 1×15\nfemale\nheaders", ha="center", va="center",
-            fontsize=8.5, color="white", zorder=4)
-    left = ["EN", "36", "39", "34", "35", "32", "33", "25", "26", "27", "14", "12", "13", "GND", "VIN"]
-    right = ["23", "22", "TX", "RX", "21", "19", "18", "5", "17", "16", "4", "2", "15", "GND", "3V3"]
-    for i, l in enumerate(left):
-        y = 11.6 - i * 0.72
-        ax.text(EX0 + 0.25, y, l, ha="left", va="center", fontsize=7.5, color="white", family="DejaVu Sans Mono",
-                fontweight="bold", zorder=7)
-        pin("EL" + l, EX0, y)
-    for i, l in enumerate(right):
-        y = 11.6 - i * 0.72
-        ax.text(EX1 - 0.25, y, l, ha="right", va="center", fontsize=7.5, color="white", family="DejaVu Sans Mono",
-                fontweight="bold", zorder=7)
-        pin("ER" + l, EX1, y)
-
-    tag("EL25", "S5 → U2 pin 5 (2A)", DATA, "L"); tag("EL26", "S6 → U2 pin 9 (3A)", DATA, "L")
-    tag("EL27", "S7 → U2 pin 12 (4A)", DATA, "L"); tag("EL32", "mic SD → J10 pin 6", MIC, "L")
-    tag("EL14", "mic SCK → J10 pin 5", MIC, "L"); tag("EL13", "button → J11 pin 1", BTN, "L")
-    tag("EL34", "knob wiper → J13 pin 2", UI, "L")
-    tag("ER23", "S4 → U2 pin 2 (1A)", DATA, "R"); tag("ER19", "S3 → U1 pin 12 (4A)", DATA, "R")
-    tag("ER18", "S2 → U1 pin 9 (3A)", DATA, "R"); tag("ER17", "S1 → U1 pin 5 (2A)", DATA, "R")
-    tag("ER16", "S0 → U1 pin 2 (1A)", DATA, "R"); tag("ER15", "mic WS → J10 pin 4", MIC, "R")
-    tag("ER21", "OLED SDA → J12 pin 4", UI, "R"); tag("ER22", "OLED SCL → J12 pin 3", UI, "R")
-    tag("ER3V3", "3V3 → J10·1, J12·2, J13·1", MIC, "R")
-
-    # ESP power
-    vy = P["ELVIN"][1]
-    ax.add_patch(Rectangle((2.35, 12.3), 0.5, 1.1, fc="#24292f", ec=INK, zorder=5))
-    ax.add_patch(Rectangle((2.35, 12.3), 0.5, 0.22, fc="#c0c4c8", ec=INK, zorder=6))
-    ax.text(3.0, 12.85, "D1 SS34\n(band = VIN side)", ha="left", va="center", fontsize=7.5, color=RED)
-    poly([(2.6, 15.0), (2.6, 13.4)], RED, 2.0)
-    poly([(2.6, 12.3), (2.6, vy), "ELVIN"], RED, 2.0)
-    poly(["ELGND", (5.6, P["ELGND"][1]), (5.6, 14.4)], BLK, 1.6)
-    poly(["ERGND", (EX1 + 0.35, P["ERGND"][1]), (EX1 + 0.35, 0.6), (UX - 0.4, 0.6)], BLK, 1.6)
-
-    # level shifters
-    def dip(name, x, ytop):
-        h = 0.75
-        ax.add_patch(FancyBboxPatch((x, ytop - 6 * h - 0.3), W, 6 * h + 0.6, boxstyle="round,pad=0.03",
-                                    fc="#2d333b", ec=INK, lw=1.4, zorder=2))
-        ax.add_patch(Circle((x + W / 2, ytop + 0.12), 0.18, fc="#adbac7", ec="none", zorder=3))
-        ax.text(x + W / 2, ytop - 3 * h, f"{name}\nSN74\nAHCT125\n(DIP-14\nsocket)", ha="center", va="center",
-                color="white", fontsize=7.5, zorder=4)
-        L = ["1OE", "1A", "1Y", "2OE", "2A", "2Y", "GND"]
-        R = ["VCC", "4OE", "4A", "4Y", "3OE", "3A", "3Y"]
-        for i in range(7):
-            y = ytop - i * h
-            pin(f"{name}.{i + 1}", x, y, f"{i + 1} {L[i]}", "in_R", "white", 7)
-            pin(f"{name}.{14 - i}", x + W, y, f"{R[i]} {14 - i}", "in_L", "white", 7)
-
-    dip("U1", UX, 12.6)
-    dip("U2", UX, 6.1)
-    for u, base in (("U1", 0), ("U2", 4)):
-        x14, y14 = P[f"{u}.14"]
-        poly([f"{u}.14", (x14 + 0.45, y14), (x14 + 0.45, 15.0)], RED, 1.8)
-        spine_l = UX - 0.4
-        for p_ in (1, 4, 7):
-            poly([f"{u}.{p_}", (spine_l, P[f"{u}.{p_}"][1])], BLK, 1.5)
-        poly([(spine_l, P[f"{u}.1"][1]), (spine_l, P[f"{u}.7"][1])], BLK, 1.5)
-        for p_ in (13, 10):
-            poly([f"{u}.{p_}", (UX + W + 0.25, P[f"{u}.{p_}"][1])], BLK, 1.5)
-        poly([(UX + W + 0.25, P[f"{u}.13"][1]), (UX + W + 0.25, P[f"{u}.10"][1])], BLK, 1.5)
-        ax.text(UX + W + 0.32, (P[f"{u}.13"][1] + P[f"{u}.10"][1]) / 2, "OE→GND", fontsize=6.3, color=BLK,
-                va="center", rotation=90)
-        poly([(UX + W + 0.25, P[f"{u}.10"][1]), (UX + W + 0.25, P[f"{u}.7"][1] - 0.45),
-              (spine_l, P[f"{u}.7"][1] - 0.45), (spine_l, P[f"{u}.7"][1])], BLK, 1.2)
-        ax.add_patch(Rectangle((x14 + 0.65, y14 + 0.25), 0.4, 0.22, fc="#f6f8fa", ec=DATA, zorder=5))
-        ax.text(x14 + 1.12, y14 + 0.36, "100 nF pin 14 ↔ pin 7", fontsize=6.5, color=DATA, va="center")
-        gp = [16, 17, 18, 19] if u == "U1" else [23, 25, 26, 27]
-        tag(f"{u}.2", f"← GPIO{gp[0]} (S{base})", DATA, "L", 0.6)
-        tag(f"{u}.5", f"← GPIO{gp[1]} (S{base + 1})", DATA, "L", 0.6)
-        tag(f"{u}.3", f"S{base} → R{base + 1}", DATA, "L", 0.6)
-        tag(f"{u}.6", f"S{base + 1} → R{base + 2}", DATA, "L", 0.6)
-        tag(f"{u}.9", f"← GPIO{gp[2]} (S{base + 2})", DATA, "R", 0.75)
-        tag(f"{u}.12", f"← GPIO{gp[3]} (S{base + 3})", DATA, "R", 0.75)
-        tag(f"{u}.8", f"S{base + 2} → R{base + 3}", DATA, "R", 0.75)
-        tag(f"{u}.11", f"S{base + 3} → R{base + 4}", DATA, "R", 0.75)
-    poly([(UX - 0.4, P["U1.1"][1]), (UX - 0.4, 14.4)], BLK, 1.5)
-    poly([(UX - 0.4, P["U2.1"][1]), (UX - 0.4, P["U1.7"][1] - 0.45)], BLK, 1.5)
-    poly([(UX - 0.4, P["U2.7"][1]), (UX - 0.4, 0.6)], BLK, 1.5)
-
-    # outputs
-    srcs = ["U1 pin 3 (1Y)", "U1 pin 6 (2Y)", "U1 pin 8 (3Y)", "U1 pin 11 (4Y)",
-            "U2 pin 3 (1Y)", "U2 pin 6 (2Y)", "U2 pin 8 (3Y)", "U2 pin 11 (4Y)"]
-    for s in range(8):
-        y = 12.4 - s * 1.45
-        pin(f"R{s}a", RX, y)
-        tag(f"R{s}a", f"from {srcs[s]}", DATA, "L", 0.25)
-        ax.add_patch(Rectangle((RX + 0.15, y - 0.14), 1.1, 0.28, fc="#e8d5a8", ec=WARN, lw=1.2, zorder=5))
-        for bx, c in [(RX + 0.35, "#8b4513"), (RX + 0.5, "#000000"), (RX + 0.65, "#8b4513"), (RX + 0.95, "#d4a017")]:
-            ax.add_patch(Rectangle((bx, y - 0.14), 0.07, 0.28, fc=c, ec="none", zorder=6))
-        ax.text(RX + 0.7, y + 0.3, f"R{s + 1} 100 Ω", ha="center", fontsize=7, color=WARN)
-        poly([(RX, y), (RX + 0.15, y)], DATA, 1.6); poly([(RX + 1.25, y), (RX + 1.9, y)], DATA, 1.6)
-        ax.add_patch(FancyBboxPatch((RX + 1.9, y - 0.33), 1.0, 0.66, boxstyle="round,pad=0.02", fc="#f0ead6",
-                                    ec=INK, lw=1.1, zorder=5))
-        pin(f"J{s}D", RX + 2.15, y); pin(f"J{s}G", RX + 2.65, y)
-        ax.text(RX + 2.15, y - 0.55, "D", ha="center", fontsize=6.5, color=DATA)
-        ax.text(RX + 2.65, y - 0.55, "G", ha="center", fontsize=6.5)
-        ax.text(RX + 3.05, y + 0.1, f"J{s + 2}", fontsize=8.5, fontweight="bold", va="center")
-        ax.text(RX + 3.05, y - 0.25, f"→ slab {s}", fontsize=7.5, va="center", color=MUTED)
-        poly([f"J{s}G", (RX + 2.65, y + 0.5), (29.8, y + 0.5)], BLK, 1.0)
-    poly([(29.8, 14.4), (29.8, 12.4 - 7 * 1.45 + 0.5)], BLK, 1.5)
-    ax.text(29.95, 6.5, "every connector's G pin → GND", rotation=90, fontsize=7, color=MUTED, va="center")
-    ax.text(RX + 1.4, 13.35, "8× JST-XH 2-pin + 100 Ω", ha="center", fontsize=8.5, fontweight="bold")
-
-    # bottom headers: J10 mic, J12 OLED, J13 knob, J11 button
-    def header(x0, name, pins, col, caption):
-        n = len(pins)
-        ax.add_patch(FancyBboxPatch((x0, -1.75), 0.84 * n + 0.1, 0.9, boxstyle="round,pad=0.02", fc=FILL[col],
-                                    ec=col, lw=1.3))
-        for i, (lab, src, c) in enumerate(pins):
-            x = x0 + 0.45 + i * 0.84
-            pin(f"{name}{i}", x, -1.3)
-            ax.text(x, -0.95, f"{i + 1}·{lab}", ha="center", fontsize=6.8, color=c, fontweight="bold")
-            ax.text(x, -1.95, src, ha="center", va="top", fontsize=6.6, color=c)
-        ax.text(x0 + (0.84 * n + 0.1) / 2, -2.45, caption, ha="center", fontsize=8, color=col)
-
-    header(6.3, "M", [("3V3", "← 3V3", MIC), ("GND", "GND", BLK), ("L/R", "GND", BLK), ("WS", "← 15", MIC),
-                      ("SCK", "← 14", MIC), ("SD", "← 32", MIC)], MIC, "J10 mic (1×6) → INMP441")
-    header(12.0, "O", [("GND", "GND", BLK), ("VCC", "← 3V3", MIC), ("SCL", "← 22", UI), ("SDA", "← 21", UI)],
-           UI, "J12 OLED 128×64 (1×4)")
-    header(16.0, "K", [("3V3", "← 3V3", MIC), ("WIPER", "→ 34", UI), ("GND", "GND", BLK)], UI,
-           "J13 knob: 10 kΩ linear pot")
-    header(19.6, "B", [("SW", "← 13", BTN), ("GND", "GND", BLK)], BTN, "J11 button")
-    # grounds of the bottom headers to the ground line at y=0.6
-    for g in ("M1", "M2", "O0", "K2", "B1"):
-        x, _ = P[g]
-        poly([g, (x, -0.55), (x, 0.6)], BLK, 1.0)
-    poly([(P["M1"][0], 0.6), (P["B1"][0], 0.6)], BLK, 1.2)
-    # 100 nF wiper filter
-    kx, _ = P["K1"]
-    ax.add_patch(Rectangle((kx + 0.12, -0.75), 0.36, 0.2, fc="#f6f8fa", ec=DATA, zorder=5))
-    ax.text(kx + 0.3, -0.42, "100 nF\nwiper–GND", ha="center", fontsize=6, color=DATA)
-    # parts off-board
-    ax.add_patch(Circle((23.4, -1.3), 0.42, fc="#dafbe1", ec=BTN, lw=1.5))
-    ax.add_patch(Circle((23.4, -1.3), 0.22, fc=BTN, ec="none"))
-    ax.plot([21.3, 22.98], [-1.3, -1.3], color=BTN, lw=2, ls=(0, (3, 2)))
-    ax.text(23.95, -1.1, "front panel: push button,\nknob, OLED window, mic hole", fontsize=7.5, color=MUTED,
-            va="center")
-
-    for i, (c, t) in enumerate([(RED, "+5 V wire"), (BLK, "GND wire"), (DATA, "LED data"), (MIC, "mic / 3V3"),
-                                (UI, "OLED / knob"), (BTN, "button")]):
-        ax.plot([0.2 + i * 3.0, 0.8 + i * 3.0], [-3.1, -3.1], color=c, lw=3)
-        ax.text(0.9 + i * 3.0, -3.1, t, va="center", fontsize=8.5)
-    save(fig, "cube-controller-wiring.png")
+# ============================================================================ parts and pins
+PIN = {}     # ref -> (x, y, short label, long description)
+PARTS = []   # drawing info
 
 
-# =============================================================================== perfboard
-def perfboard():
-    C, R = 30, 24
-    fig, ax = plt.subplots(figsize=(14, 11.8))
-    ax.set_xlim(-1.5, C + 0.5); ax.set_ylim(-3.4, R + 1.2); ax.set_aspect("equal"); ax.axis("off")
-    ax.add_patch(Rectangle((-0.7, -0.7), C + 0.4, R + 0.4, fc="#e9dcc0", ec="#9a8455", lw=2))
+def pin(ref, x, y, short, desc):
+    assert (x, y) not in [(p[0], p[1]) for p in PIN.values()], f"hole {hole((x, y))} used twice ({ref})"
+    PIN[ref] = (x, y, short, desc)
+
+
+# ESP32 DevKit V1 (30-pin), USB pointing at the right edge, chip side up.
+UP, LO = 13, 13 - ROW_GAP
+ESP_UP = ["23", "22", "TX", "RX", "21", "19", "18", "5", "17", "16", "4", "2", "15", "GND", "3V3"]
+ESP_LO = ["EN", "36", "39", "34", "35", "32", "33", "25", "26", "27", "14", "12", "13", "GND", "VIN"]
+for i, l in enumerate(ESP_UP):
+    pin("E:" + (l if l != "GND" else "GNDu"), 14 + i, UP, l, "ESP32 " + (f"GPIO{l}" if l.isdigit() else l))
+for i, l in enumerate(ESP_LO):
+    pin("E:" + (l if l != "GND" else "GNDl"), 14 + i, LO, l, "ESP32 " + (f"GPIO{l}" if l.isdigit() else l))
+PARTS.append(("esp",))
+
+# SN74AHCT125 level shifters in DIP-14 sockets, notch toward the right edge.
+DIP = {1: "1OE", 2: "1A", 3: "1Y", 4: "2OE", 5: "2A", 6: "2Y", 7: "GND", 8: "3Y", 9: "3A", 10: "3OE", 11: "4Y",
+       12: "4A", 13: "4OE", 14: "VCC"}
+CHIPS = {"U2": 6, "U1": 18}
+for u, x0 in CHIPS.items():
+    for p in range(8, 15):
+        pin(f"{u}.{p}", x0 + p - 8, 15, DIP[p], f"{u} pin {p} ({DIP[p]})")
+    for p in range(1, 8):
+        pin(f"{u}.{p}", x0 + 7 - p, 18, DIP[p], f"{u} pin {p} ({DIP[p]})")
+    PARTS.append(("dip", u, x0))
+
+# Slab outputs: connector position k (left to right) carries slab 7-k.
+SLAB_X = {7 - k: 1 + 3 * k for k in range(8)}
+for s, x in SLAB_X.items():
+    pin(f"R{s + 1}.lo", x, 20, f"R{s + 1}", f"R{s + 1} lower lead")
+    pin(f"R{s + 1}.hi", x, 21, "", f"R{s + 1} upper lead")
+    pin(f"J{s + 2}.D", x, 22, "D", f"J{s + 2} DATA (slab {s})")
+    pin(f"J{s + 2}.G", x + 1, 22, "G", f"J{s + 2} GND")
+    PARTS.append(("res", s, x)); PARTS.append(("jst", s, x))
+
+# Power: J1 screw terminal, C1 bulk cap, D1 Schottky, C2/C3 shifter decoupling.
+pin("J1.+", 26, 21, "+5V", "J1 +5V"); pin("J1.-", 28, 21, "GND", "J1 GND")
+pin("C1.+", 26, 17, "+", "C1 +"); pin("C1.-", 28, 17, "−", "C1 − (stripe)")
+pin("D1.A", 29, 22, "A", "D1 anode"); pin("D1.K", 29, 18, "K", "D1 cathode (band)")
+pin("C2.a", 25, 15, "", "C2 (U1 100 nF)"); pin("C2.b", 25, 14, "", "C2 other lead")
+pin("C3.a", 13, 15, "", "C3 (U2 100 nF)"); pin("C3.b", 13, 14, "", "C3 other lead")
+PARTS += [("j1",), ("c1",), ("d1",), ("cap", "C2", 25, 14.5, True), ("cap", "C3", 13, 14.5, True)]
+
+# Front-panel plugs along the bottom edge.
+HEADERS = {
+    "J12": (11, ["GND", "VCC", "SCL", "SDA"], "OLED", ORNG),
+    "J13": (16, ["3V3", "WIPER", "GND"], "knob", ORNG),
+    "J10": (19, ["SD", "GND", "L/R", "3V3", "SCK", "WS"], "mic", PURP),
+    "J11": (26, ["SW", "GND"], "button", GRN),
+}
+for j, (x0, pins_, what, col) in HEADERS.items():
+    for i, l in enumerate(pins_):
+        pin(f"{j}.{l}", x0 + i, 0, l, f"{j} pin {i + 1} ({what} {l})")
+    PARTS.append(("hdr", j, x0, len(pins_), what, col))
+pin("C4.a", 17, 1, "", "C4 (knob 100 nF), wiper side"); pin("C4.b", 18, 1, "", "C4 GND side")
+PARTS.append(("cap", "C4", 17.5, 1, False))
+
+
+def P(ref):
+    return PIN[ref][:2] if isinstance(ref, str) else ref
+
+
+# ============================================================================ wiring
+# kind: "bare" = tinned wire / bent lead on the solder side; "wire" = insulated hook-up wire.
+WIRES = []
+
+
+def wire(kind, a, b, col, via=(), what="", at=0.5):
+    """at: where along the wire's longest segment its number tag goes (0 = start, 1 = end)."""
+    WIRES.append(dict(kind=kind, a=a, b=b, col=col, via=list(via), what=what, at=at))
+
+
+# --- bare: buses and links (do these first)
+wire("bare", (8, 14), (2, 23), BLK, [(28, 14), (28, 23)], "GND bus: row K from K9 to K29, up column 29, along row A to A3")
+wire("bare", "U1.14", "J1.+", RED, [(26, 15)], "+5V: U1 VCC → C2 → along column 27 to C1 + and J1 +")
+wire("bare", "E:34", "J13.WIPER", ORNG, [], "knob wiper: GPIO34 → C4 → J13 WIPER")
+wire("bare", "E:GNDl", "J11.GND", BLK, [], "GND for the front plugs: ESP32 GND → J11 GND")
+for s, x in SLAB_X.items():
+    wire("bare", f"R{s + 1}.hi", f"J{s + 2}.D", BLUE, [], "R upper lead → J DATA")
+for s, x in SLAB_X.items():
+    wire("bare", f"J{s + 2}.G", (x + 1, 23), BLK, [], "J GND → GND bus")
+for u, x0 in CHIPS.items():
+    wire("bare", f"{u}.10", (x0 + 2, 14), BLK, [], f"{u} 3OE → GND bus")
+    wire("bare", f"{u}.13", (x0 + 5, 14), BLK, [], f"{u} 4OE → GND bus")
+wire("bare", "U2.14", "C3.a", RED, [], "U2 VCC → C3")
+wire("bare", "E:GNDu", (27, 14), BLK, [], "ESP32 GND → GND bus")
+wire("bare", "J10.L/R", "J10.GND", BLK, [], "mic L/R → mic GND (left channel)")
+wire("bare", "C4.b", "J13.GND", BLK, [], "C4 → knob GND")
+# top-row Y outputs sit right under their resistors
+for u, s, p in (("U2", 5, 6), ("U2", 4, 3), ("U1", 1, 6), ("U1", 0, 3)):
+    wire("bare", f"{u}.{p}", f"R{s + 1}.lo", BLUE, [], f"{u} {DIP[p]} → R{s + 1} (slab {s})")
+
+# --- insulated: shifter enables, power, data, front panel
+for u, x0 in CHIPS.items():
+    wire("wire", f"{u}.7", f"{u}.10", BLK, [], f"{u} GND pin → 3OE (tied low)", at=0.8)
+    wire("wire", f"{u}.4", f"{u}.10", BLK, [], f"{u} 2OE → 3OE (tied low)", at=0.8)
+    wire("wire", f"{u}.1", f"{u}.13", BLK, [], f"{u} 1OE → 4OE (tied low)", at=0.8)
+wire("wire", "C1.+", "U2.14", RED, [(12, 17)], "+5V to U2 VCC")
+wire("wire", "J1.+", "D1.A", RED, [], "+5V to D1 anode")
+wire("wire", "D1.K", "E:VIN", RED, [(29, LO)], "D1 cathode to ESP32 VIN")
+# data: GPIO -> shifter input
+wire("wire", "E:16", "U1.2", BLUE, [(23.5, 14), (23.5, 16.5)], "slab 0 in")
+wire("wire", "E:17", "U1.5", BLUE, [(21.5, 15)], "slab 1 in", at=0.75)
+wire("wire", "E:18", "U1.9", BLUE, [], "slab 2 in")
+wire("wire", "E:19", "U1.12", BLUE, [], "slab 3 in")
+wire("wire", "E:23", "U2.2", BLUE, [(13.5, 13.5), (13.5, 16.5)], "slab 4 in")
+wire("wire", "E:25", "U2.5", BLUE, [(13, 11), (8.5, 15)], "slab 5 in")
+wire("wire", "E:26", "U2.9", BLUE, [(14, 11)], "slab 6 in")
+wire("wire", "E:27", "U2.12", BLUE, [(15, 11)], "slab 7 in")
+# data: bottom-row shifter outputs -> resistor
+wire("wire", "U1.8", "R3.lo", BLUE, [], "slab 2 out")
+wire("wire", "U1.11", "R4.lo", BLUE, [(21, 16), (13, 16)], "slab 3 out")
+wire("wire", "U2.8", "R7.lo", BLUE, [], "slab 6 out")
+wire("wire", "U2.11", "R8.lo", BLUE, [(9, 16), (1, 16)], "slab 7 out")
+# front panel
+wire("wire", "E:32", "J10.SD", PURP, [], "mic SD")
+wire("wire", "E:14", "J10.SCK", PURP, [], "mic SCK")
+wire("wire", "E:15", "J10.WS", PURP, [(25.5, 12.5), (25.5, LO - 0.5)], "mic WS")
+wire("wire", "E:13", "J11.SW", GRN, [], "button")
+wire("wire", "E:22", "J12.SCL", ORNG, [(14.5, 12.5), (14.5, LO - 0.5)], "OLED SCL")
+wire("wire", "E:21", "J12.SDA", ORNG, [(15.5, 10), (15.5, LO - 0.5)], "OLED SDA")
+wire("wire", "J11.GND", "J10.GND", BLK, [(26.6, -0.45), (20.4, -0.45)], "GND chain → mic")
+wire("wire", "J10.GND", "J13.GND", BLK, [(19.6, -0.45), (18.4, -0.45)], "GND chain → knob")
+wire("wire", "J13.GND", "J12.GND", BLK, [(17.6, -0.45), (11.4, -0.45)], "GND chain → OLED")
+wire("wire", "E:3V3", "J10.3V3", PURP, [(27.5, 12.5), (27.5, -0.95), (22.4, -0.95)], "3V3 → mic")
+wire("wire", "J10.3V3", "J13.3V3", PURP, [(21.6, -0.95), (16.4, -0.95)], "3V3 → knob")
+wire("wire", "J13.3V3", "J12.VCC", PURP, [(15.6, -0.95), (12.4, -0.95)], "3V3 → OLED")
+
+BARES = [w for w in WIRES if w["kind"] == "bare"]
+INSUL = [w for w in WIRES if w["kind"] == "wire"]
+for i, w in enumerate(BARES):
+    w["id"] = f"B{i + 1}"
+for i, w in enumerate(INSUL):
+    w["id"] = f"W{i + 1}"
+
+
+def path(w):
+    return [P(w["a"])] + w["via"] + [P(w["b"])]
+
+
+def length(w):
+    pts = path(w)
+    return sum(math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+
+
+# ============================================================================ checks
+def seg_dist(p, a, b):
+    (px, py), (ax, ay), (bx, by) = p, a, b
+    dx, dy = bx - ax, by - ay
+    t = max(0, min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+    return math.dist(p, (ax + t * dx, ay + t * dy))
+
+
+def lint():
+    pads = {r: v[:2] for r, v in PIN.items()}
+    bad = 0
+    for w in WIRES:
+        ends = {P(w["a"]), P(w["b"])}
+        pts = path(w)
+        for r, p in pads.items():
+            if p in ends:
+                continue
+            # bare wires may pass through holes of their own net only via explicit waypoints
+            if any(seg_dist(p, pts[i], pts[i + 1]) < (0.45 if w["kind"] == "bare" else 0.3) for i in range(len(pts) - 1)):
+                if w["kind"] == "bare" and p in [tuple(v) for v in w["via"]]:
+                    continue
+                if w["kind"] == "bare" and r in ("C4.a",) and w["a"] == "E:34":
+                    continue  # C4's wiper lead sits on the wiper link on purpose
+                if w["kind"] == "bare" and r in ("C2.a", "C1.+") and w["a"] == "U1.14":
+                    continue  # C2 and C1 + sit on the +5V link on purpose
+                if w["kind"] == "bare" and r in ("J1.-", "C1.-", "C2.b", "C3.b") and w["id"] == "B1":
+                    continue  # these leads sit on the GND bus on purpose
+                print(f"lint: {w['id']} ({w['what']}) passes over {r} at {hole(p)}", file=sys.stderr)
+                bad += 1
+    return bad + check_nets()
+
+
+# What the board must connect, pad by pad. check_nets() rebuilds the nets from the drawn
+# wires (a bare wire joins every hole it runs over; an insulated one joins only its two ends)
+# and compares.
+GND = ["E:GNDu", "E:GNDl", "J1.-", "C1.-", "C2.b", "C3.b", "C4.b", "J10.GND", "J10.L/R", "J11.GND", "J12.GND",
+       "J13.GND"] + [f"J{s + 2}.G" for s in range(8)] + [f"{u}.{p}" for u in CHIPS for p in (1, 4, 7, 10, 13)]
+NETS = [GND,
+        ["J1.+", "C1.+", "C2.a", "U1.14", "U2.14", "C3.a", "D1.A"],
+        ["D1.K", "E:VIN"],
+        ["E:3V3", "J10.3V3", "J12.VCC", "J13.3V3"],
+        ["E:32", "J10.SD"], ["E:14", "J10.SCK"], ["E:15", "J10.WS"], ["E:13", "J11.SW"],
+        ["E:22", "J12.SCL"], ["E:21", "J12.SDA"], ["E:34", "C4.a", "J13.WIPER"]]
+# slab s: GPIO -> shifter A, shifter Y -> R(s+1), R(s+1) -> J(s+2) DATA
+SLAB_IO = {0: ("16", "U1", 2, 3), 1: ("17", "U1", 5, 6), 2: ("18", "U1", 9, 8), 3: ("19", "U1", 12, 11),
+           4: ("23", "U2", 2, 3), 5: ("25", "U2", 5, 6), 6: ("26", "U2", 9, 8), 7: ("27", "U2", 12, 11)}
+for s, (g, u, a, y) in SLAB_IO.items():
+    NETS += [[f"E:{g}", f"{u}.{a}"], [f"{u}.{y}", f"R{s + 1}.lo"], [f"R{s + 1}.hi", f"J{s + 2}.D"]]
+
+
+def check_nets():
+    parent = {}
+
+    def find(h):
+        parent.setdefault(h, h)
+        while parent[h] != h:
+            parent[h] = parent[parent[h]]
+            h = parent[h]
+        return h
+
+    def join(a, b):
+        parent[find(a)] = find(b)
+
+    for w in WIRES:
+        pts = path(w)
+        if w["kind"] == "wire":
+            join(pts[0], pts[-1])
+            continue
+        for (ax_, ay_), (bx_, by_) in zip(pts, pts[1:]):
+            n = round(max(abs(bx_ - ax_), abs(by_ - ay_)))
+            holes = [(round(ax_ + (bx_ - ax_) * i / n), round(ay_ + (by_ - ay_) * i / n)) for i in range(n + 1)]
+            for h in holes[1:]:
+                join(holes[0], h)
+    # The ESP32's two GND pins are joined on the module itself; the front-panel plugs take their
+    # GND from the lower one (B4), so they reach the main bus through the module.
+    join(P("E:GNDu"), P("E:GNDl"))
+    pad_net = {r: find(v[:2]) for r, v in PIN.items()}
+    bad = 0
+    expected = {}
+    for i, net in enumerate(NETS):
+        for r in net:
+            expected[r] = i
+        roots = {pad_net[r] for r in net}
+        if len(roots) > 1:
+            print(f"nets: {net} is split into {len(roots)} pieces", file=sys.stderr); bad += 1
+    by_root = {}
+    for r, root in pad_net.items():
+        by_root.setdefault(root, []).append(r)
+    for members in by_root.values():
+        if len({expected.get(r, ("alone", r)) for r in members}) > 1:
+            print(f"nets: short between {sorted(members)}", file=sys.stderr); bad += 1
+    return bad
+
+
+# ============================================================================ drawing
+def board(ax, mirror):
+    X = (lambda x: C - 1 - x) if mirror else (lambda x: x)
+    ax.add_patch(FancyBboxPatch((-1.3, -1.6), C + 1.6, R + 2.0, boxstyle="round,pad=0.05", fc="#e9dcc0",
+                                ec="#9a8455", lw=2, zorder=0))
     for x in range(C):
         for y in range(R):
-            ax.add_patch(Circle((x, y), 0.14, fc="#c9b78f", ec="none"))
-    for x in range(0, C, 5):
-        ax.text(x, -1.05, str(x), ha="center", va="center", fontsize=7, color=MUTED)
-    for y in range(0, R, 5):
-        ax.text(-1.2, y, str(y), ha="center", va="center", fontsize=7, color=MUTED)
+            ax.add_patch(Circle((X(x), y), 0.2, fc="#c8a96b" if mirror else "#c9b78f", ec="none", zorder=1))
+    for x in range(C):
+        ax.text(X(x), R + 0.15, str(x + 1), ha="center", va="bottom", fontsize=6.5, color=MUTED)
+        ax.text(X(x), -2.0, str(x + 1), ha="center", va="top", fontsize=6.5, color=MUTED)
+    for y in range(R):
+        for side in (-1.65, C + 0.65):
+            ax.text(side, y, LETTERS[R - 1 - y], ha="center", va="center", fontsize=6.5, color=MUTED)
+    return X
 
-    def pad(x, y, label, col=INK, side="below", fs=6.6):
-        ax.add_patch(Circle((x, y), 0.3, fc="white", ec=col, lw=1.4, zorder=5))
-        dy = -0.55 if side == "below" else 0.55
-        ax.text(x, y + dy, label, ha="center", va="top" if side == "below" else "bottom", fontsize=fs, color=col,
-                rotation=90, zorder=6)
 
-    top = ["VIN", "GND", "13", "12", "14", "27", "26", "25", "33", "32", "35", "34", "39", "36", "EN"]
-    bot = ["3V3", "GND", "15", "2", "4", "16", "17", "5", "18", "19", "21", "RX", "TX", "22", "23"]
-    yt, yb = 13, 3
-    ax.add_patch(Rectangle((1.4, yb - 0.8), 18.6, yt - yb + 1.6, fc="none", ec=INK, lw=1.4, ls="--", zorder=4))
-    ax.text(10.5, 8.0, "ESP32 DevKit V1\nsits here on its headers\n(USB → left edge)", ha="center", va="center",
-            fontsize=10, fontweight="bold")
-    ax.text(10.5, 6.2, "header rows 10 holes apart (1.0″).\nMeasure your board; some are 0.9″ (9 holes).",
-            ha="center", fontsize=8, color=WARN)
-    colmap = {"VIN": RED, "GND": BLK, "3V3": MIC, "16": DATA, "17": DATA, "18": DATA, "19": DATA, "23": DATA,
-              "25": DATA, "26": DATA, "27": DATA, "15": MIC, "14": MIC, "32": MIC, "13": BTN, "34": UI, "21": UI,
-              "22": UI}
-    for i, l in enumerate(top):
-        pad(3 + i, yt, l, colmap.get(l, MUTED), side="above")
-    for i, l in enumerate(bot):
-        pad(3 + i, yb, l, colmap.get(l, MUTED), side="below")
-    ax.text(0.2, 8, "USB", ha="center", fontsize=9, color=MUTED, rotation=90)
+def draw_parts(ax, X, faint):
+    """faint=True draws the parts see-through so the connections on top stay readable."""
+    ec, ls = INK, "-"
+    fa = 0.28 if faint else 1.0
 
-    def dip(x0, y0, name):
-        ax.add_patch(Rectangle((x0 - 0.5, y0 - 0.5), 7, 4, fc="#ddf4ff", ec=DATA, lw=1.4, zorder=3))
-        ax.text(x0 + 3, y0 + 1.5, name, ha="center", va="center", fontsize=8.5, fontweight="bold", zorder=6)
-        lower = ["1OE", "1A", "1Y", "2OE", "2A", "2Y", "GND"]
-        upper = ["VCC", "4OE", "4A", "4Y", "3OE", "3A", "3Y"]
-        for i, l in enumerate(lower):
-            pad(x0 + i, y0, l, BLK if ("OE" in l or l == "GND") else DATA, side="below", fs=6)
-        for i, l in enumerate(upper):
-            pad(x0 + i, y0 + 3, l, RED if l == "VCC" else (BLK if "OE" in l else DATA), side="above", fs=6)
-        ax.add_patch(Circle((x0 - 0.25, y0 + 0.35), 0.12, fc=INK))
-    dip(22, 14, "U1 (slabs 0–3)")
-    dip(22, 4, "U2 (slabs 4–7)")
-    ax.text(25, 12.2, "100 nF across\nVCC–GND", ha="center", fontsize=7, color=MUTED)
-    ax.text(25, 2.2, "100 nF across\nVCC–GND", ha="center", fontsize=7, color=MUTED)
+    def box(x0, y0, x1, y1, fc, lw=1.3, z=2, **kw):
+        xa, xb = sorted((X(x0), X(x1)))
+        ax.add_patch(Rectangle((xa, y0), xb - xa, y1 - y0, fc=matplotlib.colors.to_rgba(fc, fa), ec=ec, lw=lw,
+                               ls=ls, zorder=z, **kw))
 
-    for s in range(8):
-        x = 3 + s * 3
-        ax.add_patch(Rectangle((x - 0.5, 21.5), 2.0, 1.0, fc="#f6f8fa", ec=INK, lw=1.2, zorder=3))
-        pad(x, 22, "D", DATA, side="above"); pad(x + 1, 22, "G", BLK, side="above")
-        ax.text(x + 0.5, 20.9, f"J{s + 2}\nS{s}", ha="center", va="top", fontsize=7.5, fontweight="bold")
-        ax.add_patch(Rectangle((x - 0.1, 18.4), 0.2, 1.6, fc="#fff8c5", ec=WARN, zorder=3))
-        ax.text(x - 0.35, 19.2, f"R{s + 1}", ha="right", va="center", fontsize=6.5, color=WARN, rotation=90)
-    ax.text(27.4, 22.0, "← 8 slab\noutputs", fontsize=8, va="center", color=MUTED)
-    ax.text(13.0, 17.4, "100 Ω resistors stand upright between each Y output and its connector", ha="center",
-            fontsize=7.5, color=MUTED)
+    def label(x, y, t, **kw):
+        kw.setdefault("fontsize", 8)
+        kw.setdefault("ha", "center"); kw.setdefault("va", "center")
+        col = kw.pop("color", INK)
+        if faint and col in ("white", "#c9d1d9"):
+            col = "#1e3a5f"
+        ax.text(X(x), y, t, color=col, zorder=8 if not faint else 3, alpha=1.0 if not faint else 0.6, **kw)
 
-    # bottom edge: J10 mic, J12 OLED, J13 knob, J11 button, J1 power
-    def row(x0, labels, col, caption):
-        for i, l in enumerate(labels):
-            pad(x0 + i, 0, l, col, side="above", fs=6)
-        ax.text(x0 + (len(labels) - 1) / 2, -1.8, caption, ha="center", fontsize=7.3, color=col)
-    row(1, ["3V3", "GND", "L/R", "WS", "SCK", "SD"], MIC, "J10 mic")
-    row(8, ["GND", "VCC", "SCL", "SDA"], UI, "J12 OLED")
-    row(13, ["3V3", "WPR", "GND"], UI, "J13 knob")
-    row(17, ["SW", "GND"], BTN, "J11 button")
-    ax.add_patch(Rectangle((21.5, -0.5), 3.0, 1.0, fc="#fff1f1", ec=RED, lw=1.4, zorder=3))
-    pad(22, 0, "+5V", RED, side="above"); pad(24, 0, "GND", BLK, side="above")
-    ax.text(23, -1.8, "J1 power (screw terminal)", ha="center", fontsize=7.3, color=RED)
-    ax.add_patch(Circle((27.5, 1.0), 1.0, fc="#ddf4ff", ec=DATA, lw=1.3, zorder=3))
-    ax.text(27.5, 1.0, "C1\n470µF", ha="center", va="center", fontsize=7, zorder=6)
-    ax.add_patch(Rectangle((19.6, 1.6), 1.8, 0.5, fc="#fff1f1", ec=RED, zorder=3))
-    ax.text(20.5, 2.25, "D1 → VIN", ha="center", fontsize=7, color=RED)
+    for part in PARTS:
+        t = part[0]
+        if t == "esp":
+            box(10.0, LO - 0.6, 30.4, UP + 0.6, "#1e3a5f", z=1.5)
+            box(13.5, UP - 0.45, 28.5, UP + 0.45, "#2d333b", lw=1)
+            box(13.5, LO - 0.45, 28.5, LO + 0.45, "#2d333b", lw=1)
+            box(28.6, 7.0, 30.4, 9.4 if ROW_GAP == 10 else 8.9, "#c0c4c8", lw=1)
+            label(20.5, (UP + LO) / 2 + 1.2, "ESP32 DevKit V1 (30-pin)\non 2 × 1×15 female headers", fontsize=10,
+                  fontweight="bold", color="white")
+            label(20.5, (UP + LO) / 2 - 1.2, "chip side up · USB → right edge\nantenna end to the left",
+                  fontsize=8, color="#c9d1d9")
+            label(11.6, (UP + LO) / 2, "antenna", fontsize=7, rotation=90, color="#c9d1d9")
+        elif t == "dip":
+            _, u, x0 = part
+            box(x0 - 0.45, 14.55, x0 + 6.45, 18.45, "#ddf4ff")
+            nx = X(x0 + 6.45)
+            ax.add_patch(Wedge((nx, 16.5), 0.4, 90, 270, fc="#9fb3c8", ec=ec, zorder=3))
+            if faint:
+                label(x0 + 3, 16.5, u, fontsize=13, fontweight="bold")
+            else:
+                label(x0 + 3, 16.5, f"{u}  SN74AHCT125\nnotch → right", fontsize=8, fontweight="bold")
+        elif t == "res":
+            _, s, x = part
+            box(x - 0.32, 19.7, x + 0.32, 21.3, "#fff8c5", lw=1.1)
+            label(x - 0.75, 20.5, f"R{s + 1}", fontsize=6.8, rotation=90, color=GOLD)
+        elif t == "jst":
+            _, s, x = part
+            box(x - 0.55, 21.55, x + 1.55, 23.45, "#f6f8fa", lw=1.2)
+            label(x + 0.5, 24.55, f"J{s + 2}\nslab {s}", fontsize=7, fontweight="bold", va="bottom")
+        elif t == "j1":
+            box(25.4, 19.9, 28.6, 22.5, "#fff1f1")
+            label(27, 20.35, "J1  5 V in", fontsize=7, color=RED, fontweight="bold")
+        elif t == "c1":
+            ax.add_patch(Circle((X(27), 17), 1.55, fc=matplotlib.colors.to_rgba("#ddf4ff", fa), ec=ec, lw=1.3,
+                                zorder=2))
+            label(27, 17.0, "C1\n470 µF", fontsize=7)
+        elif t == "d1":
+            box(28.6, 18.6, 29.4, 21.4, "#57606a")
+            box(28.6, 18.6, 29.4, 19.0, "#c0c4c8")
+            label(29.85, 20, "D1", fontsize=7, rotation=90, color=RED)
+        elif t == "cap":
+            _, n, x, y, vert = part
+            if vert:
+                box(x - 0.3, y - 0.35, x + 0.3, y + 0.35, "#ffe8a3", lw=1)
+                label(x + 0.6, y, n, fontsize=6.5, rotation=90)
+            else:
+                box(x - 0.35, y - 0.3, x + 0.35, y + 0.3, "#ffe8a3", lw=1)
+                label(x, y + 0.6, n, fontsize=6.5)
+        elif t == "hdr":
+            _, j, x0, n, what, col = part
+            box(x0 - 0.45, -0.45, x0 + n - 0.55, 0.45, "#f6f8fa", lw=1.2)
+            label(x0 + (n - 1) / 2, -1.25, f"{j} {what}", fontsize=7.5, fontweight="bold", color=col)
 
-    ax.plot([0.0, 29.0], [23.3, 23.3], color=BLK, lw=2.4, alpha=0.6)
-    ax.text(29.2, 23.3, "GND bus", fontsize=7, va="center", color=BLK)
-    ax.plot([29.0, 29.0], [0.0, 23.0], color=RED, lw=2.4, alpha=0.6)
-    ax.text(29.4, 12, "+5V bus (bare wire\nalong the right edge)", fontsize=7, rotation=90, va="center", color=RED)
-    ax.set_title("Controller board placement, 7 × 9 cm dual-sided perfboard (~30 × 24 holes), component side",
-                 fontsize=12, fontweight="bold")
-    ax.text(14.5, -2.9, "Wire point to point from the wiring diagram / netlist. Red = 5 V, black = GND, blue = data, "
-                        "purple = mic / 3V3, orange = OLED / knob, green = button.", ha="center", fontsize=8.3,
-            color=MUTED)
+
+def draw_pads(ax, X, solder):
+    """solder=True: label style for the busy wiring view (dark text on white tags)."""
+    for ref, (x, y, short, desc) in PIN.items():
+        ax.add_patch(Circle((X(x), y), 0.3, fc="white", ec=INK, lw=1.0, zorder=6))
+        if not short:
+            continue
+        if ref.startswith("E:"):
+            dy = -0.62 if y == UP else 0.62
+            ax.text(X(x), y + dy, short, ha="center", va="center", fontsize=6.3, zorder=9, family="DejaVu Sans Mono",
+                    fontweight="bold", color="white" if not solder else INK,
+                    bbox=None if not solder else dict(boxstyle="round,pad=0.08", fc="white", ec="none", alpha=0.85))
+        elif ref[:2] in ("U1", "U2"):
+            dy = -0.55 if y == 15 else 0.55
+            ax.text(X(x), y + dy, short, ha="center", va="center", fontsize=5.6, zorder=9,
+                    color=INK, bbox=dict(boxstyle="round,pad=0.05", fc="white", ec="none", alpha=0.85))
+        elif ref.startswith(("J10", "J11", "J12", "J13")):
+            ax.text(X(x), 0.62, short, ha="center", va="center", fontsize=5.6, zorder=9, rotation=90,
+                    bbox=dict(boxstyle="round,pad=0.05", fc="white", ec="none", alpha=0.85))
+        elif short in ("D", "G"):
+            ax.text(X(x), y - 0.55, short, ha="center", va="center", fontsize=5.6, zorder=9, color=MUTED)
+        elif ref.startswith(("J1", "C1", "D1")):
+            ax.text(X(x) + 0.5, y + 0.5, short, fontsize=6,
+                    ha="center", zorder=9, color=RED if short in ("+", "+5V", "A") else INK)
+
+
+def draw_wires(ax, X):
+    for w in BARES:
+        pts = [(X(x), y) for x, y in path(w)]
+        xs, ys = zip(*pts)
+        ax.plot(xs, ys, color=BARE_EDGE, lw=6.2, solid_capstyle="round", solid_joinstyle="round", zorder=4)
+        ax.plot(xs, ys, color=BARE, lw=4.0, solid_capstyle="round", solid_joinstyle="round", zorder=4.1)
+        ax.plot(xs, ys, color=w["col"], lw=1.0, alpha=0.8, zorder=4.2)
+    for w in INSUL:
+        pts = [(X(x), y) for x, y in path(w)]
+        xs, ys = zip(*pts)
+        ax.plot(xs, ys, color="white", lw=5.0, solid_capstyle="round", solid_joinstyle="round", zorder=5)
+        ax.plot(xs, ys, color=w["col"], lw=2.4, solid_capstyle="round", solid_joinstyle="round", zorder=5.1)
+    # labels last, at the middle of each wire's longest segment
+    for w in WIRES:
+        pts = [(X(x), y) for x, y in path(w)]
+        segs = [(math.dist(pts[i], pts[i + 1]), i) for i in range(len(pts) - 1)]
+        L, i = max(segs)
+        if w["kind"] == "bare" and length(w) < 1.6:
+            continue
+        f = w["at"]
+        mx, my = pts[i][0] + f * (pts[i + 1][0] - pts[i][0]), pts[i][1] + f * (pts[i + 1][1] - pts[i][1])
+        ax.text(mx, my, w["id"], ha="center", va="center", fontsize=6.6, fontweight="bold", zorder=12,
+                color=w["col"] if w["kind"] == "wire" else INK,
+                bbox=dict(boxstyle="round,pad=0.15", fc="white", ec=w["col"], lw=1.1))
+
+
+def legend(ax, items, y):
+    x = -1.0
+    for kind, col, text in items:
+        if kind == "bare":
+            ax.plot([x, x + 1.0], [y, y], color=BARE_EDGE, lw=6.2); ax.plot([x, x + 1.0], [y, y], color=BARE, lw=4)
+        else:
+            ax.plot([x, x + 1.0], [y, y], color=col, lw=2.6)
+        ax.text(x + 1.25, y, text, va="center", fontsize=8.3)
+        x += 1.6 + len(text) * 0.19
+
+
+def figure(title):
+    fig, ax = plt.subplots(figsize=(17, 15.6))
+    ax.set_xlim(-2.4, C + 1.4); ax.set_ylim(-4.6, R + 2.6); ax.set_aspect("equal"); ax.axis("off")
+    ax.set_title(title, fontsize=13.5, fontweight="bold")
+    return fig, ax
+
+
+def save(fig, name):
+    fig.savefig(OUT / name, dpi=140, bbox_inches="tight", pad_inches=0.2, facecolor="white")
+    plt.close(fig)
+    print("wrote", OUT / name, file=sys.stderr)
+
+
+def placement():
+    fig, ax = figure("Controller board, parts side: put each part in the holes shown  "
+                     f"(ESP32 header rows {ROW_GAP} holes apart)")
+    X = board(ax, mirror=False)
+    draw_parts(ax, X, faint=False)
+    draw_pads(ax, X, solder=False)
+    ax.text(C / 2 - 0.5, -3.3, "Rows A–X top to bottom, columns 1–30 left to right. Resistors stand upright: body on "
+            "the lower hole, lead bent over to the upper one.\nThe connections are on the next drawing and in "
+            "the wire list.", ha="center", va="top", fontsize=8.6, color=MUTED)
     save(fig, "cube-controller-perfboard.png")
 
 
+def wiring():
+    fig, ax = figure("Controller board, parts side: placement and every connection")
+    X = board(ax, mirror=False)
+    draw_parts(ax, X, faint=True)
+    draw_wires(ax, X)
+    draw_pads(ax, X, solder=True)
+    legend(ax, [("bare", None, "bare tinned wire / bent lead (B#)"), ("wire", BLUE, "LED data"),
+                ("wire", RED, "+5 V"), ("wire", BLK, "GND"), ("wire", PURP, "mic / 3V3"),
+                ("wire", ORNG, "OLED / knob"), ("wire", GRN, "button")], -3.3)
+    ax.text(C / 2 - 0.5, -4.1, "Same view as the placement drawing. Each line is one connection between the two holes "
+            "it touches. Grey B# = bare link (tinned wire or a bent lead), coloured W# = insulated wire.\n"
+            "Do the B# links first, then W1 onward, ticking them off in the wire list.", ha="center", va="top",
+            fontsize=8.6, color=MUTED)
+    save(fig, "cube-controller-wiring.png")
+
+
+COLNAME = {BLUE: "blue", RED: "red", BLK: "black", PURP: "purple", ORNG: "orange", GRN: "green"}
+
+
+def wire_list():
+    print("**Bare links** (tinned wire, or a component lead bent over to the next hole). Do these first.\n")
+    print("| # | From | To | What |")
+    print("|---|---|---|---|")
+    for w in BARES:
+        a, b = P(w["a"]), P(w["b"])
+        da = PIN[w["a"]][3] if isinstance(w["a"], str) else "bus"
+        db = PIN[w["b"]][3] if isinstance(w["b"], str) else "GND bus"
+        via = " → ".join(hole(v) for v in w["via"])
+        print(f"| {w['id']} | {da} **{hole(a)}** | {db} **{hole(b)}** | {w['what']}"
+              + (f" (via {via})" if via else "") + " |")
+    print("\n**Insulated wires** (cut lengths include ~5 mm strip at each end).\n")
+    print("| # | From | To | Colour | Cut | What |")
+    print("|---|---|---|---|---|---|")
+    for w in INSUL:
+        a, b = P(w["a"]), P(w["b"])
+        cut = 5 * math.ceil((length(w) * 2.54 + 12) / 5)
+        print(f"| {w['id']} | {PIN[w['a']][3]} **{hole(a)}** | {PIN[w['b']][3]} **{hole(b)}** | "
+              f"{COLNAME[w['col']]} | {cut} mm | {w['what']} |")
+
+
 if __name__ == "__main__":
-    wiring()
-    perfboard()
+    n = lint()
+    if WIRE_LIST:
+        wire_list()
+    else:
+        placement()
+        wiring()
+    if n:
+        sys.exit(f"lint: {n} problem(s)")
