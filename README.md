@@ -37,7 +37,7 @@ The first build downloads the ESP32 toolchain, so it takes a while.
 ## First boot
 
 1. Join the `WLED-AP` Wi-Fi (password `wled1234`) and set up your network.
-2. **LED Preferences** should already show 8 outputs (GPIO 16, 17, 18, 19, 23, 25, 26, 27) × 64 LEDs, colour order **RGB**, with the current limit at 15 A and 45 mA per LED. Button 0 should be on GPIO13 (*Pushbutton*).
+2. **LED Preferences** should already show 8 outputs (GPIO 16, 17, 18, 19, 23, 25, 26, 27) × 64 LEDs, colour order **RGB**, with the current limit at 12 A and 45 mA per LED. Button 0 should be on GPIO13 (*Pushbutton*).
 3. **Usermods → AudioReactive:** only if a mic is fitted (the build has none as of 2026-12-14). Tick *Enabled*; the mic pins (SD 32, WS 15, SCK 14) are preset.
 4. **Usermods → CubeUI:** turn the knob fully both ways, read the raw values on the Info page, and enter them as `knob-raw-min` / `knob-raw-max`.
 

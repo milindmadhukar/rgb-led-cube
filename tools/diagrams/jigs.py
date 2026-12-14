@@ -8,7 +8,7 @@ Writes:
   cube-row-jig.png         the row jig and its spacers, dimensioned
   cube-slab-frame.png      the slab frame with a slab in it: blocks, verticals, caps, jumpers, legs
   cube-jumper.png          the bare row-to-row jumper and DIN lead, stepped out of the slab to clear the rails
-  cube-base-layout.png     base top view with every leg hole, and the supply-height side section (LRS-100-5, 65 mm base)
+  cube-base-layout.png     base top view with every leg hole, and the supply-height side section (HiLight 20 A, 75 mm base)
   cube-jig-templates.pdf   print at 100 %: row jig + comb, slab frame (A4 tiles), base top (A4 tiles)
 
 Every dimension lives in the constants below, so a change of pitch or leg position redraws everything.
@@ -56,7 +56,7 @@ LINK_CUT = 34
 RAIL_CUT = {"VDD": VDD_X[1] - VDD_X[0] + 10, "GND": GND_X[2] - GND_X[0] + 10}
 VERT_CUT = VERT_TOP - LEG_END + 5
 BASE, WALL = 300, 12
-BASE_H, TERM_H, SUPPLY_H = 65, 15, 30   # base height; leg terminals under the top; LRS-100-5 height
+BASE_H, TERM_H, SUPPLY_H = 75, 15, 42   # base height; leg terminals under the top; HiLight 20 A height (measure it)
 
 INK, MUTED, FAINT = "#1f2328", "#6e7781", "#d0d7de"
 RED, BLK, BLUE, GRN, GOLD, PURP, WOOD = "#cf222e", "#24292f", "#0969da", "#1a7f37", "#bf8700", "#8250df", "#e9d3b0"
@@ -500,7 +500,7 @@ def base_layout():
     ax3 = fig.add_axes([0.55, 0.02, 0.43, 0.44])
     ax3.set_title("Side section: the supply has to fit under the leg terminals", fontsize=10, fontweight="bold")
     H = BASE_H
-    for ox, sup_h, label, ok in ((0, 50, "40 A cage supply 50 mm", False), (120, SUPPLY_H, f"LRS-100-5 {SUPPLY_H} mm", True)):
+    for ox, sup_h, label, ok in ((0, 50, "40 A fan supply ~50 mm", False), (120, SUPPLY_H, f"HiLight 20 A ~{SUPPLY_H} mm", True)):
         c = GRN if ok else RED
         ax3.add_patch(Rectangle((ox, 0), 100, H, fc="#f6f8fa", ec=INK, lw=1.4))
         ax3.add_patch(Rectangle((ox, H - 6), 100, 6, fc="#57606a", ec="none"))
