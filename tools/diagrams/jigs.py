@@ -46,7 +46,7 @@ JUMP_X = (-7, SPAN + 7)                # row-to-row jumpers run just outside the
 DIN_X = SPAN + 7                       # the slab's DIN lead drops beside the bottom-right LED
 JUMP_Y = LEG_Y["DOUT"] + 3.6            # bare jumpers run this far back (y) where they pass the next row's rails
 DIN_Y = LEG_Y["DIN"] - 3.1              # the bare DIN lead runs this far forward past the bottom rails
-JUMP_CUT, DIN_CUT = 60, 70
+JUMP_CUT, DIN_CUT = 60, 75            # DIN lead +5 mm (2026-12-14): its hole is the furthest from its terminal
 LEG_BELOW = 45                         # verticals run this far below the bottom rails
 LEG_END = -RAIL_H - LEG_BELOW          # -57
 VERT_TOP = PITCH * (N - 1) - RAIL_H + 5
@@ -57,6 +57,8 @@ RAIL_CUT = {"VDD": VDD_X[1] - VDD_X[0] + 10, "GND": GND_X[2] - GND_X[0] + 10}
 VERT_CUT = VERT_TOP - LEG_END + 5
 BASE, WALL = 300, 12
 BASE_H, TERM_H, SUPPLY_H = 75, 15, 42   # base height; leg terminals under the top; HiLight 20 A height (measure it)
+TOP_T, SLAB_GAP = 6, 17                  # top panel; spacer between the bottom rails and the top while clamping
+TERM_PITCH, TERM_DEPTH = 8, 16           # 5 A PVC connector strip: way pitch and tube length (measure yours)
 
 INK, MUTED, FAINT = "#1f2328", "#6e7781", "#d0d7de"
 RED, BLK, BLUE, GRN, GOLD, PURP, WOOD = "#cf222e", "#24292f", "#0969da", "#1a7f37", "#bf8700", "#8250df", "#e9d3b0"
@@ -471,7 +473,7 @@ def jumper():
 # ---- PNG: base layout -------------------------------------------------------------------------
 
 def base_layout():
-    fig = plt.figure(figsize=(15, 7.8))
+    fig = plt.figure(figsize=(16, 10.5))
     ax = fig.add_axes([0.0, 0.03, 0.5, 0.9])
     ax.set_title(f"Base top, {BASE} × {BASE} mm: {len(base_holes())} leg holes (dashed = inside of {WALL} mm walls)",
                  fontweight="bold", fontsize=10.5)
@@ -480,24 +482,86 @@ def base_layout():
     ax.text(-150, -158, "Per slab: GND at x = −125, 0, +125 · VDD at −120, +120 · DIN at +112 (x from the centre)",
             fontsize=8, color=MUTED, va="bottom")
 
-    ax2 = fig.add_axes([0.53, 0.5, 0.45, 0.42])
-    ax2.set_title("One slab line from below: the legs into screw terminals", fontsize=10, fontweight="bold")
-    ax2.add_patch(Rectangle((-150, 0), 300, 6, fc="#57606a", ec="none"))
-    for X, Y, kind in base_holes()[:6]:
-        c = {"GND": BLK, "VDD": RED, "DIN": PURP}[kind]
-        ax2.plot([X, X], [30, 6], color=c, lw=2)
-        side = -1 if X < 0 else 1
-        if X == 0:
-            side = 1
-        ax2.plot([X, X, X + side * 4], [6, -8, -8], color=c, lw=2)
-        tx = X + side * 4 + (0 if side > 0 else -12)
-        ax2.add_patch(Rectangle((tx, -14), 12, 12, fc="#e5e7eb", ec=MUTED, lw=0.8))
-    ax2.text(0, 33, "slab legs (from the slab above)", ha="center", fontsize=8, color=MUTED)
-    ax2.text(0, -20, "a terminal per leg, cut from a 12-way connector strip, glued under the top;\n"
-             "the feed wire goes in the other side, so the clamp is also the joint", ha="center", va="top", fontsize=8)
-    ax2.set_xlim(-160, 160); ax2.set_ylim(-36, 40); ax2.set_aspect("equal"); ax2.axis("off")
+    # --- plan of one slab line's terminals, the three clusters drawn close together --------------
+    ax2 = fig.add_axes([0.52, 0.6, 0.47, 0.34])
+    ax2.set_title("Under the top, one slab line (looking down, back is up): legs into cut-down 5 A strips",
+                  fontsize=10, fontweight="bold")
+    holes = [(X, Y - (PITCH * 0 - SPAN / 2), k) for X, Y, k in base_holes()[:6]]
+    tun = {}                                     # hole X -> tunnel X
+    for X, _, k in holes:
+        tun[X] = {-125: -127, -120: -119, 0: 0, 112: 112, 120: 120, 125: 128}[round(X)]
+    clusters = ((-135, -110, 0), (-10, 10, 38), (105, 135, 70))   # (x from, x to, where it's drawn)
+    def cx(x):
+        for a, b, o in clusters:
+            if a - 1 <= x <= b + 1:
+                return x - a + o
+        raise ValueError(x)
+    for a, b, o in clusters:
+        ax2.add_patch(Rectangle((o - 1, -9), b - a + 2, 44, fc="#f6f8fa", ec=FAINT, lw=0.6, zorder=0))
+        ax2.text(o + (b - a) / 2, -11, f"x = {a} … {b}", ha="center", va="top", fontsize=7, color=MUTED)
+    for o in (28, 61):
+        ax2.text(o + 2, 13, "…", ha="center", fontsize=14, color=MUTED)
+    PW, T0, T1 = TERM_PITCH, 3, 3 + TERM_DEPTH
+    pieces = ((-127, -119), (0,), (112, 120, 128))
+    for pc in pieces:
+        x0 = cx(pc[0]) - PW / 2
+        ax2.add_patch(Rectangle((x0, T0), PW * len(pc), T1 - T0, fc="#e5e7eb", ec=INK, lw=1.0, zorder=1))
+        for t in pc:
+            ax2.plot([cx(t)] * 2, [T0, T1], color="#b08800", lw=2.2, zorder=2)            # brass tube
+            for sy in (T0 + 4, T1 - 4):
+                ax2.add_patch(Circle((cx(t), sy), 1.4, fc="white", ec=INK, lw=0.7, zorder=3))
+    for X, Y, k in holes:
+        c = {"GND": BLK, "VDD": RED, "DIN": PURP}[k]
+        ax2.add_patch(Circle((cx(X), Y), 1.1, fc="white", ec=c, lw=1.2, zorder=4))
+        xt = cx(tun[X])
+        ax2.plot([cx(X), xt, xt], [Y, Y + 1.2, T0 + 6], color=c, lw=1.8, zorder=4)
+        ax2.text(cx(X), Y - 2.4, k, ha="center", va="top", fontsize=7, color=c, fontweight="bold")
+    def feed(x, c, y2, lw=1.8):
+        ax2.plot([cx(x)] * 2, [T1 - 4, y2], color=c, lw=lw, zorder=4)
+    feed(-119, RED, 33); feed(-127, BLK, 33)
+    ax2.text(cx(-123), 34, "feed pair from\nthe busbars", ha="center", va="bottom", fontsize=7.5)
+    for x, c, y in ((-127, BLK, 24), (0, BLK, 24), (128, BLK, 24), (-119, RED, 28), (120, RED, 28)):
+        feed(x, c, y, 1.3)
+    for (a, b, c, y) in ((-127, 0, BLK, 24), (0, 128, BLK, 24), (-119, 120, RED, 28)):
+        ax2.plot([cx(a), cx(b)], [y, y], color=c, lw=1.3, ls=(0, (4, 2)), zorder=3)
+    ax2.text(cx(-10) + 10, 30.2, "jumpers: VDD left ↔ right, GND left → centre → right", ha="center", va="bottom", fontsize=7.5, color=MUTED)
+    feed(112, PURP, 33, 1.3)
+    ax2.text(cx(112), 34, "JST pigtail:\ndata + its GND", ha="center", va="bottom", fontsize=7.5, color=PURP)
+    ax2.plot([cx(112) + 0.8, cx(112) + 0.8, cx(128) - 0.8, cx(128) - 0.8], [33, 31, 31, T1 - 4], color=BLK, lw=0.8, zorder=4)
+    ax2.add_patch(Rectangle((cx(124) - 2.2, 19.6), 4.4, 2.8, fc="#ddf4ff", ec=BLUE, lw=1, zorder=5))
+    ax2.plot([cx(120), cx(124) - 2.2], [21.0, 21.0], color=BLUE, lw=0.9, zorder=5)
+    ax2.plot([cx(128), cx(124) + 2.2], [21.0, 21.0], color=BLUE, lw=0.9, zorder=5)
+    ax2.text(cx(124), 22.8, "1000 µF", ha="center", va="bottom", fontsize=6.5, color=BLUE)
+    ax2.text(0.5, -15.5, f"strip pieces: 2-way, 1-way, 3-way ({PW} mm pitch, cut from 12-way 5 A strips) · "
+             "GND −125 and +125 jog ~2–3 mm to reach their tubes", fontsize=7.5, color=INK, va="top")
+    ax2.set_xlim(-2, 104); ax2.set_ylim(-19, 41); ax2.set_aspect("equal"); ax2.axis("off")
 
-    ax3 = fig.add_axes([0.55, 0.02, 0.43, 0.44])
+    # --- side detail: one leg through the top into its tube ---------------------------------------
+    ax4 = fig.add_axes([0.52, 0.36, 0.47, 0.22])
+    ax4.set_title(f"Side detail: a {SLAB_GAP} mm spacer leaves ~{LEG_BELOW - SLAB_GAP - TOP_T} mm of leg under the top",
+                  fontsize=10, fontweight="bold")
+    ax4.add_patch(Rectangle((-14, -TOP_T), 40, TOP_T, fc=WOOD, ec=INK, lw=1))
+    ax4.text(-13, -TOP_T / 2, f"top, {TOP_T} mm", va="center", fontsize=7.5)
+    ax4.add_patch(Rectangle((-12, 0), 8, SLAB_GAP, fc="none", ec=MUTED, lw=0.9, hatch="//"))
+    ax4.text(-13, SLAB_GAP / 2, f"{SLAB_GAP} mm\nspacer\n(remove)", ha="right", va="center", fontsize=7, color=MUTED)
+    ax4.plot([-16, 4], [SLAB_GAP, SLAB_GAP], color=RED, lw=1.6); ax4.text(5, SLAB_GAP, "bottom rails", va="center", fontsize=7.5, color=RED)
+    zt = -TOP_T - 4
+    ax4.plot([-1.7, -1.7, 2], [SLAB_GAP, zt + 1.5, zt], color=BLK, lw=1.8)
+    ax4.plot([2, T0 + 8], [zt, zt], color=BLK, lw=1.8)
+    ax4.plot([T0 + 8, T0 + 8.8, T0 + 8], [zt, zt - 0.5, zt - 1.0], color=BLK, lw=1.8)
+    ax4.plot([T0 + 8, T0 + 1.5], [zt - 1.0, zt - 1.0], color=BLK, lw=1.8)
+    ax4.add_patch(Rectangle((T0, zt - 4), TERM_DEPTH, 8, fc="#e5e7eb", ec=INK, lw=1))
+    ax4.add_patch(Rectangle((T0, zt - 1.6), TERM_DEPTH, 3.2, fc="none", ec="#b08800", lw=1.4))
+    for sy in (T0 + 4, T1 - 4):
+        ax4.add_patch(Rectangle((sy - 1.2, zt - 7), 2.4, 5.5, fc="#d0d7de", ec=INK, lw=0.8))
+    ax4.plot([T1 - 5, T1 + 8], [zt + 0.4, zt + 0.4], color=BLK, lw=2.6)
+    ax4.text(T1 + 8.5, zt + 0.4, "feed wire", va="center", fontsize=7.5)
+    ax4.annotate("leg folded back double\n(not tinned: solder creeps\nunder a screw and loosens)", xy=(T0 + 6, zt - 0.6),
+                 xytext=(T1 + 8, zt - 11), fontsize=7.5, arrowprops=dict(arrowstyle="-", color=MUTED, lw=0.7))
+    ax4.text(T0 - 1, zt - 5, "screws\nface down", ha="right", va="center", fontsize=7, color=MUTED)
+    ax4.set_xlim(-30, 45); ax4.set_ylim(zt - 15, SLAB_GAP + 3); ax4.set_aspect("equal"); ax4.axis("off")
+
+    ax3 = fig.add_axes([0.56, 0.0, 0.41, 0.32])
     ax3.set_title("Side section: the supply has to fit under the leg terminals", fontsize=10, fontweight="bold")
     H = BASE_H
     for ox, sup_h, label, ok in ((0, 50, "40 A fan supply ~50 mm", False), (120, SUPPLY_H, f"HiLight 20 A ~{SUPPLY_H} mm", True)):
