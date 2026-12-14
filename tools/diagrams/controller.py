@@ -339,8 +339,7 @@ def draw_parts(ax, X, faint):
             if faint:
                 label(x0 + 3, 16.5, u, fontsize=13, fontweight="bold")
             else:
-                label(x0 + 3, 16.5, f"{u}  SN74AHCT125\nnotch → right" if u == "U1" else "U2: leave off\n(4 outputs)",
-                      fontsize=8, fontweight="bold", color=INK if u == "U1" else "#8c959f")
+                label(x0 + 3, 16.5, f"{u}  SN74AHCT125\nnotch → right", fontsize=8, fontweight="bold")
         elif t == "res":
             _, s, x = part
             box(x - 0.32, 19.7, x + 0.32, 21.3, "#fff8c5", lw=1.1)
@@ -348,9 +347,7 @@ def draw_parts(ax, X, faint):
         elif t == "jst":
             _, s, x = part
             box(x - 0.55, 21.55, x + 1.55, 23.45, "#f6f8fa", lw=1.2)
-            # 4 outputs since 2026-12-14: J2-J5 each feed a slab pair at its up slab; J6-J9 (and U2) are left off
-            text = f"J{s + 2}\nS{2 * s}+{2 * s + 1}" if s < 4 else f"J{s + 2}\nleave off"
-            label(x + 0.5, 24.55, text, fontsize=7, fontweight="bold", va="bottom", color=INK if s < 4 else "#8c959f")
+            label(x + 0.5, 24.55, f"J{s + 2}\nslab {s}", fontsize=7, fontweight="bold", va="bottom")
         elif t == "j1":
             box(25.4, 19.9, 28.6, 22.5, "#fff1f1")
             label(27, 20.35, "J1  5 V in", fontsize=7, color=RED, fontweight="bold")
