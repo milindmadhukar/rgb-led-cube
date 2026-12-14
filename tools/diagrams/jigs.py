@@ -7,6 +7,7 @@ Writes:
   cube-row-build.png       a row in the row jig: leg order, link and rail heights, both row types
   cube-row-jig.png         the row jig and its spacers, dimensioned
   cube-slab-frame.png      the slab frame with a slab in it: blocks, verticals, caps, jumpers, legs
+  cube-jumper.png          the bare row-to-row jumper and DIN lead, stepped out of the slab to clear the rails
   cube-base-layout.png     base top view with every leg hole, and the supply-height side section
   cube-jig-templates.pdf   print at 100 %: row jig + comb, slab frame (A4 tiles), base top (A4 tiles)
 
@@ -43,6 +44,9 @@ VDD_X = (-15, SPAN + 15)               # VDD verticals (back face)
 GND_X = (-20, SPAN / 2, SPAN + 20)     # GND verticals (front face)
 JUMP_X = (-7, SPAN + 7)                # row-to-row jumpers run just outside the end LEDs
 DIN_X = SPAN + 7                       # the slab's DIN lead drops beside the bottom-right LED
+JUMP_Y = LEG_Y["DOUT"] + 3.6            # bare jumpers run this far back (y) where they pass the next row's rails
+DIN_Y = LEG_Y["DIN"] - 3.1              # the bare DIN lead runs this far forward past the bottom rails
+JUMP_CUT, DIN_CUT = 60, 70
 LEG_BELOW = 45                         # verticals run this far below the bottom rails
 LEG_END = -RAIL_H - LEG_BELOW          # -57
 VERT_TOP = PITCH * (N - 1) - RAIL_H + 5
@@ -75,7 +79,7 @@ def base_holes():
         ys = PITCH * s - SPAN / 2
         holes += [(x - SPAN / 2, ys - 1.7, "GND") for x in GND_X]
         holes += [(x - SPAN / 2, ys + 1.7, "VDD") for x in VDD_X]
-        holes.append((DIN_X - SPAN / 2, ys - 2.5, "DIN"))
+        holes.append((DIN_X - SPAN / 2, ys + DIN_Y, "DIN"))
     return holes
 
 
@@ -384,7 +388,7 @@ def slab_frame():
     ax2.plot([VDD_X[0]] * 2, [zr - 3, zr], color="#1e40af", lw=1.2); ax2.plot([GND_X[0]] * 2, [zr - 3, zr], color="#1e40af", lw=1.2)
     ax2.plot([0.9, JUMP_X[0], JUMP_X[0]], [-DATA_TRIM + 1, -DATA_TRIM + 1, 6], color=PURP, lw=1.8)
     ax2.text(cx - 4, zr - 10, "1 µF radial,\n5.08 mm legs:\none leg on each\nvertical", fontsize=8, color="#1e40af", ha="right", va="top")
-    ax2.text(JUMP_X[0] + 0.8, 5, "enamelled\njumper", fontsize=7.5, color=PURP, va="top")
+    ax2.text(JUMP_X[0] + 0.8, 5, "bare jumper,\nstepped out\nof the slab", fontsize=7.5, color=PURP, va="top")
     ax2.text(VDD_X[0] + 0.6, 3.6, "VDD vert.\n(back face)", fontsize=7.5, color=RED, va="top")
     ax2.text(GND_X[0] - 0.6, 3.6, "GND vert.\n(front face)", fontsize=7.5, color=BLK, va="top", ha="right")
     ax2.text(12, zr + 1, "rails", fontsize=7.5, color=MUTED)
@@ -392,7 +396,7 @@ def slab_frame():
 
     ax3 = fig.add_axes([0.69, 0.05, 0.30, 0.40]); ax3.axis("off"); ax3.set_xlim(0, 100); ax3.set_ylim(0, 100)
     legend_items(ax3, [(BLK, "GND rail / vertical (front face)", "line"), (RED, "VDD rail / vertical (back face)", "line"),
-                       (GRN, f"data links, {LINK_CUT} mm pieces", "line"), (PURP, "row jumpers + DIN lead, enamelled wire", "line"),
+                       (GRN, f"data links, {LINK_CUT} mm pieces", "line"), (PURP, "row jumpers + DIN lead, bare, stepped out (cube-jumper.png)", "line"),
                        ("#3b82f6", "row cap, 1 µF X7R radial", "box"), (WOOD, f"locator block {BLOCK_W}×{BLOCK_H}, kerf = rail line", "box")],
                  2, 96, dy=8.5, fs=9)
     ax3.text(2, 40, "Order of work:\n1. Rows in, front face up (GND rails on top),\n    rails pressed into the kerfs, tape down.\n"
@@ -400,6 +404,66 @@ def slab_frame():
              "5. Test the slab before it leaves the frame.\n\nEverything is symmetric about the middle,\nso the template still lines up after the flip.",
              fontsize=8.6, va="top")
     fig.savefig(OUT / "cube-slab-frame.png", dpi=100, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+
+
+# ---- PNG: the bare jumper and DIN lead ---------------------------------------------------------
+
+def jumper():
+    """Row k (an L row) ends at LED 0; its jumper climbs to row k+1's LED 0 outside the left end."""
+    fig, (axf, axs) = plt.subplots(1, 2, figsize=(14, 7.2), gridspec_kw={"width_ratios": [1.15, 1]})
+    zk, zn = 0, PITCH
+    for ax, title in ((axf, "Front view (left end of the slab)"), (axs, "Side view, looking along the row from the left")):
+        ax.set_title(title, fontweight="bold", fontsize=11)
+    # front view: x horizontal, z vertical
+    for z in (zk, zn):
+        zr = z - RAIL_H
+        axf.plot([GND_X[0], 22], [zr - 0.4] * 2, color=BLK, lw=2); axf.plot([VDD_X[0], 22], [zr + 0.4] * 2, color=RED, lw=2)
+        axf.add_patch(FancyBboxPatch((-LED_D / 2, z), LED_D, LED_H, boxstyle="round,pad=0,rounding_size=3.6", fc="#f6f8fa", ec=MUTED, lw=1))
+        for name, dx, trim in (("DIN", -0.9, DATA_TRIM), ("GND", -0.3, PWR_TRIM), ("VDD", 0.3, PWR_TRIM), ("DOUT", 0.9, DATA_TRIM)):
+            axf.plot([dx, dx], [z, z - trim], color=LEGC[name], lw=1.2)
+        axf.plot([0.9, 22], [z - LINK_H] * 2, color=GRN, lw=1.2)
+    for x, c in ((GND_X[0], BLK), (VDD_X[0], RED)):
+        axf.plot([x, x], [-24, 44], color=c, lw=2.6)
+    axf.plot([0.9, JUMP_X[0], JUMP_X[0], -0.9], [zk - DATA_TRIM + 1, zk - DATA_TRIM + 1, zn - DATA_TRIM + 1, zn - DATA_TRIM + 1], color=PURP, lw=2.4)
+    axf.annotate("crosses row k+1's rails here,\nbut 3–4 mm behind them\n(see the side view)", xy=(JUMP_X[0], zn - RAIL_H), xytext=(-40, 34),
+                 fontsize=8.5, color=PURP, arrowprops=dict(arrowstyle="->", color=PURP))
+    axf.text(4, zk - DATA_TRIM - 1, "row k: last LED, DOUT", fontsize=8, va="top")
+    axf.text(4, zn + LED_H + 1, "row k+1: first LED, DIN", fontsize=8, va="bottom")
+    axf.text(VDD_X[0] + 0.6, -24, "VDD\nvert.", fontsize=7.5, color=RED, va="bottom")
+    axf.text(GND_X[0] - 0.6, -24, "GND\nvert.", fontsize=7.5, color=BLK, va="bottom", ha="right")
+    axf.set_xlim(-48, 26); axf.set_ylim(-27, 46); axf.set_aspect("equal"); axf.axis("off")
+
+    # side view: y horizontal (front left, back right), z vertical
+    for z in (zk, zn):
+        axs.add_patch(FancyBboxPatch((-LED_D / 2, z), LED_D, LED_H, boxstyle="round,pad=0,rounding_size=3.6", fc="#f6f8fa", ec=FAINT, lw=1))
+        for name in LEGC:
+            trim = DATA_TRIM if name in ("DIN", "DOUT") else PWR_TRIM
+            axs.plot([LEG_Y[name]] * 2, [z, z - trim], color=LEGC[name], lw=1.6, alpha=0.5)
+        axs.add_patch(Circle((RAIL_Y[0], z - RAIL_H), WIRE / 2 + 0.15, fc=RED, ec=INK, lw=0.6, zorder=5))
+        axs.add_patch(Circle((RAIL_Y[1], z - RAIL_H), WIRE / 2 + 0.15, fc=BLK, ec=INK, lw=0.6, zorder=5))
+    y0, y1 = LEG_Y["DOUT"], LEG_Y["DIN"]
+    path_y = [y0, JUMP_Y, JUMP_Y, y1, y1]
+    path_z = [zk - DATA_TRIM + 1, zk - DATA_TRIM + 1, zn - DATA_TRIM + 1, zn - DATA_TRIM + 1, zn - DATA_TRIM + 1]
+    axs.plot(path_y, path_z, color=PURP, lw=2.6, zorder=6, solid_joinstyle="round")
+    axs.annotate("", xy=(JUMP_Y, zn - RAIL_H), xytext=(RAIL_Y[0], zn - RAIL_H), arrowprops=dict(arrowstyle="<->", color=PURP, lw=1))
+    axs.text(JUMP_Y + 0.6, zn - RAIL_H, f"≈{JUMP_Y - RAIL_Y[0] - WIRE:.0f} mm of air", va="center", fontsize=8.5,
+             color=PURP, fontweight="bold")
+    axs.text(-9.6, -15, "The top step is 7 mm to the side of the LED, so in reality\nit passes beside row k+1's legs, not through them.",
+             fontsize=7.5, color=MUTED, va="top")
+    axs.text(JUMP_Y + 0.6, (zk + zn) / 2 - 11, f"steps {JUMP_Y - y0:.1f} mm\nout to the back,\nruns up,\nsteps back in\nabove the rails", fontsize=8.5, color=PURP)
+    axs.text(y1 - 0.4, zn - DATA_TRIM + 2, "into DIN\n(row k+1)", fontsize=8, color=BLUE, ha="right")
+    axs.text(y0 + 0.4, zk - DATA_TRIM - 0.6, "from DOUT (row k)", fontsize=8, color=GRN, va="top")
+    axs.text(RAIL_Y[0] + 0.5, zn - RAIL_H + 0.8, "VDD rail", fontsize=7.5, color=RED)
+    axs.text(RAIL_Y[1] - 0.5, zn - RAIL_H + 0.8, "GND rail", fontsize=7.5, color=BLK, ha="right")
+    axs.text(-9, -12, "front", fontsize=8, color=MUTED); axs.text(10.5, -12, "back", fontsize=8, color=MUTED, ha="right")
+    axs.set_xlim(-10, 15); axs.set_ylim(-20, 43); axs.set_aspect("equal"); axs.axis("off")
+
+    fig.text(0.02, 0.02, f"Bare stretched 0.5 mm copper, cut {JUMP_CUT} mm. Shape it with flat-nose pliers on the slab: 7 mm out sideways, "
+             f"{JUMP_Y - y0:.1f} mm back, 30 mm up, back across to DIN. The step is only needed where it passes the rails;\n"
+             f"the DIN lead into the base ({DIN_CUT} mm) does the same, stepped {y1 - DIN_Y:.1f} mm to the FRONT past the bottom row's rail ends. "
+             "Before painting, check every jumper with a meter (continuity) against both rails.", fontsize=9, color=INK)
+    fig.savefig(OUT / "cube-jumper.png", dpi=110, bbox_inches="tight", facecolor="white")
     plt.close(fig)
 
 
@@ -553,10 +617,10 @@ def row_jig_page(pdf):
     gx = cx - 132
     ax.add_patch(Rectangle((gx, y), LINK_CUT, 3, fc=GRN, ec="none"))
     ax.text(gx + LINK_CUT + 2, y + 1.5, f"data link {LINK_CUT} mm (×448)", va="center", fontsize=7)
-    ax.add_patch(Rectangle((gx + 110, y), 50, 3, fc=PURP, ec="none"))
-    ax.text(gx + 162, y + 1.5, "row jumper, enamelled, 50 mm (×56)", va="center", fontsize=7)
+    ax.add_patch(Rectangle((gx + 110, y), JUMP_CUT, 3, fc=PURP, ec="none"))
+    ax.text(gx + 112 + JUMP_CUT, y + 1.5, f"row jumper {JUMP_CUT} mm (×56)", va="center", fontsize=7)
     ax.text(gx, y - 6, f"Longer pieces: VDD rail {RAIL_CUT['VDD']:.0f} mm (×64) · GND rail {RAIL_CUT['GND']:.0f} mm (×64) · "
-            f"vertical {VERT_CUT:.0f} mm in 22 SWG (×40) · DIN lead 80 mm enamelled (×8). Mark these on a board with a steel rule.",
+            f"vertical {VERT_CUT:.0f} mm in 22 SWG (×40) · DIN lead {DIN_CUT} mm (×8). All in bare copper. Mark these on a board with a steel rule.",
             fontsize=7, va="top")
     page_furniture(ax, "RGB LED Cube · jig templates · sheet 1: row jig, assembly comb, cut gauges")
     pdf.savefig(fig); plt.close(fig)
@@ -572,6 +636,6 @@ def templates():
 
 
 if __name__ == "__main__":
-    pinout(); row_build(); row_jig(); slab_frame(); base_layout(); templates()
-    print(f"wrote 5 PNGs and cube-jig-templates.pdf to {OUT}")
+    pinout(); row_build(); row_jig(); slab_frame(); jumper(); base_layout(); templates()
+    print(f"wrote 6 PNGs and cube-jig-templates.pdf to {OUT}")
     print(f"cut lengths: link {LINK_CUT}, VDD rail {RAIL_CUT['VDD']:.0f}, GND rail {RAIL_CUT['GND']:.0f}, vertical {VERT_CUT:.0f}")
