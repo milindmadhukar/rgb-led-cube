@@ -8,6 +8,7 @@ Writes:
   cube-row-jig.png         the row jig and its spacers, dimensioned
   cube-slab-frame.png      the slab frame with a slab in it: blocks, verticals, caps, jumpers, legs
   cube-jumper.png          the bare row-to-row jumper and DIN lead, stepped out of the slab to clear the rails
+  cube-slab-pair.png       the two slab types (up and down) and the top-right bridge that chains each pair
   cube-base-layout.png     base top view with every leg hole, and the supply-height side section (HiLight 20 A, 75 mm base)
   cube-jig-templates.pdf   print at 100 %: row jig + comb, slab frame (A4 tiles), base top (A4 tiles)
 
@@ -15,6 +16,9 @@ Every dimension lives in the constants below, so a change of pitch or leg positi
 
 Slab coordinates, in mm, seen from the front of the cube:
   x  left -> right. LED i of a row sits at x = 30 i (i = 0..7).
+     Slabs come in pairs on one data output (2026-12-14): even slabs (S0, S2, S4, S6) are "up" slabs, fed at the
+     bottom-right and ending top-right; a bridge wire there feeds the odd slab behind, a "down" slab that runs
+     top-right to bottom-right and has no DIN lead into the base.
   z  bottom -> top. Row k's LED rims sit at z = 30 k; the domes point up, the legs hang down.
   y  front -> back, used only for the leg order: DOUT (long leg) at the back, DIN at the front.
 """
@@ -70,9 +74,14 @@ def led_x(i):
     return PITCH * i
 
 
-def row_dir(k):
-    """Row 0 runs right -> left (L), row 1 left -> right (R), and so on."""
-    return "L" if k % 2 == 0 else "R"
+def row_dir(k, down=False):
+    """Up slab: row 0 runs right -> left (L), row 1 left -> right (R), and so on.
+    Down slab: every row the other way (row 0 R ... row 7 L), so data enters at the top right."""
+    return "LR"[(k + down) % 2]
+
+
+def is_down(s):
+    return s % 2 == 1
 
 
 def base_holes():
@@ -82,7 +91,8 @@ def base_holes():
         ys = PITCH * s - SPAN / 2
         holes += [(x - SPAN / 2, ys - 1.7, "GND") for x in GND_X]
         holes += [(x - SPAN / 2, ys + 1.7, "VDD") for x in VDD_X]
-        holes.append((DIN_X - SPAN / 2, ys + DIN_Y, "DIN"))
+        if not is_down(s):   # down slabs are fed by the bridge at the top, not from the base
+            holes.append((DIN_X - SPAN / 2, ys + DIN_Y, "DIN"))
     return holes
 
 
@@ -114,8 +124,9 @@ def draw_slab(ax, lw=1.0, print_mode=False):
         d = row_dir(k)
         for i in range(N - 1):
             ax.plot([led_x(i) + 0.9, led_x(i + 1) - 0.9], [z - LINK_H] * 2, color=GRN, lw=t(0.9), zorder=4)
-        arrow = "←" if d == "L" else "→"
-        ax.text(SPAN / 2 + PITCH / 2, z - LINK_H + 1.2, f"row {k} {d} {arrow * 2}", ha="center", va="bottom",
+        dd = row_dir(k, down=True)
+        arr = {"L": "←", "R": "→"}
+        ax.text(SPAN / 2 + PITCH / 2, z - LINK_H + 1.2, f"row {k}: up slab {d} {arr[d] * 2}  ·  down slab {dd} {arr[dd] * 2}", ha="center", va="bottom",
                 fontsize=5.5 if print_mode else 6.5, color=GRN, zorder=6)
         # row cap at the left end, across the VDD and GND verticals
         cx = (VDD_X[0] + GND_X[0]) / 2
@@ -154,7 +165,7 @@ def draw_base(ax, lw=1.0, print_mode=False):
         ax.plot([GND_X[0] - SPAN / 2, GND_X[2] - SPAN / 2], [ys, ys], color=FAINT, lw=t(0.6), zorder=0)
         for i in range(N):
             ax.add_patch(Circle((led_x(i) - SPAN / 2, ys), LED_D / 2, fc="none", ec=FAINT, lw=t(0.5), zorder=0))
-        ax.text(GND_X[0] - SPAN / 2 - 6, ys, f"S{s}", ha="right", va="center", fontsize=7, color=MUTED)
+        ax.text(GND_X[0] - SPAN / 2 - 6, ys, f"S{s} {'↓' if is_down(s) else '↑'}", ha="right", va="center", fontsize=7, color=MUTED)
     for X, Y, kind in base_holes():
         c = {"GND": BLK, "VDD": RED, "DIN": PURP}[kind]
         r = 0.5
@@ -361,7 +372,9 @@ def slab_frame():
     draw_slab(ax, lw=1.1)
     for x, lbl, c in ((GND_X[0], "GND", BLK), (VDD_X[0], "VDD", RED), (GND_X[1], "GND", BLK), (VDD_X[1], "VDD", RED), (GND_X[2], "GND", BLK)):
         ax.text(x, VERT_TOP + 2, lbl, rotation=90, ha="center", va="bottom", fontsize=8, color=c, fontweight="bold")
-    ax.text(DIN_X + 2, LEG_END + 2, "DIN\nlead", fontsize=7.5, color=PURP, va="bottom")
+    ax.text(DIN_X + 2, LEG_END + 2, "DIN\nlead\n(up slabs\nonly)", fontsize=7.5, color=PURP, va="bottom")
+    ax.annotate("top-right LED: up slab's last DOUT,\ndown slab's first DIN (the bridge)", xy=(led_x(N - 1), PITCH * (N - 1) - DATA_TRIM),
+                xytext=(SPAN - 125, PITCH * (N - 1) + 13), va="bottom", fontsize=7.5, color=GRN, arrowprops=dict(arrowstyle="->", color=GRN, lw=0.8))
     # dimensions
     def dim(x0, x1, y, text, vertical=False):
         if vertical:
@@ -403,7 +416,7 @@ def slab_frame():
                        ("#3b82f6", "row cap, 1 µF X7R radial", "box"), (WOOD, f"locator block {BLOCK_W}×{BLOCK_H}, kerf = rail line", "box")],
                  2, 96, dy=8.5, fs=9)
     ax3.text(2, 40, "Order of work:\n1. Rows in, front face up (GND rails on top),\n    rails pressed into the kerfs, tape down.\n"
-             "2. Solder the 3 GND verticals.\n3. Flip. Solder the 2 VDD verticals.\n4. Caps, jumpers, DIN lead.\n"
+             "2. Solder the 3 GND verticals.\n3. Flip. Solder the 2 VDD verticals.\n4. Caps, jumpers; DIN lead on up slabs only.\n"
              "5. Test the slab before it leaves the frame.\n\nEverything is symmetric about the middle,\nso the template still lines up after the flip.",
              fontsize=8.6, va="top")
     fig.savefig(OUT / "cube-slab-frame.png", dpi=100, bbox_inches="tight", facecolor="white")
@@ -465,8 +478,99 @@ def jumper():
     fig.text(0.02, 0.02, f"Bare stretched 0.5 mm copper, cut {JUMP_CUT} mm. Shape it with flat-nose pliers on the slab: 7 mm out sideways, "
              f"{JUMP_Y - y0:.1f} mm back, 30 mm up, back across to DIN. The step is only needed where it passes the rails;\n"
              f"the DIN lead into the base ({DIN_CUT} mm) does the same, stepped {y1 - DIN_Y:.1f} mm to the FRONT past the bottom row's rail ends. "
-             "Before painting, check every jumper with a meter (continuity) against both rails.", fontsize=9, color=INK)
+             "Before painting, check every jumper with a meter (continuity) against both rails.\n"
+             "Down slabs (S1, S3, S5, S7) use the same jumpers with the data running downwards: the DOUT end is at the top, so the shape is upside down. "
+             "The long step always ends at DIN.", fontsize=9, color=INK)
     fig.savefig(OUT / "cube-jumper.png", dpi=110, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+
+
+# ---- PNG: the two slab types and the bridge ----------------------------------------------------
+
+def slab_pair():
+    fig = plt.figure(figsize=(16, 9))
+
+    def face(ax, down, title):
+        ax.set_title(title, fontweight="bold", fontsize=10.5)
+        pts = []
+        rows = range(N - 1, -1, -1) if down else range(N)
+        for k in rows:
+            xs = [led_x(i) for i in range(N)]
+            if row_dir(k, down) == "L":
+                xs = xs[::-1]
+            pts += [(x, PITCH * k) for x in xs]
+        for x, z in pts:
+            ax.add_patch(Circle((x, z), LED_D / 2 + 1, fc="#f6f8fa", ec=MUTED, lw=0.8, zorder=2))
+        for (x0, z0), (x1, z1) in zip(pts, pts[1:]):
+            ax.annotate("", xy=(x1, z1), xytext=(x0, z0), zorder=3,
+                        arrowprops=dict(arrowstyle="-|>", color=GRN, lw=1.1, shrinkA=6, shrinkB=6, mutation_scale=9))
+        for k in range(N):
+            d = row_dir(k, down)
+            ax.text(-22, PITCH * k, f"{k} {d}", ha="right", va="center", fontsize=8, color=GRN)
+        first, last = pts[0], pts[-1]
+        ax.add_patch(Circle(first, LED_D / 2 + 1.5, fc="none", ec=BLUE, lw=2, zorder=4))
+        ax.text(first[0] + 9, first[1], "LED 0", ha="left", va="center", fontsize=8, color=BLUE, fontweight="bold")
+        if down:
+            ax.annotate("DIN from the bridge", xy=(SPAN, SPAN + 6), xytext=(SPAN - 10, SPAN + 34), ha="center", fontsize=8.5,
+                        color=PURP, fontweight="bold", arrowprops=dict(arrowstyle="->", color=PURP, lw=1.4))
+            ax.text(SPAN + 2, -18, "LED 63: DOUT unused,\ncut short", ha="center", va="top", fontsize=8, color=MUTED)
+            ax.text(SPAN / 2, -46, "no DIN lead: 5 legs into the base", ha="center", fontsize=8.5, color=INK)
+        else:
+            ax.annotate("DIN lead from the base\n(JST pigtail)", xy=(SPAN, -6), xytext=(SPAN - 10, -40), ha="center", fontsize=8.5,
+                        color=PURP, fontweight="bold", arrowprops=dict(arrowstyle="->", color=PURP, lw=1.4))
+            ax.text(SPAN - 10, SPAN + 18, "LED 63: DOUT → bridge", ha="center", va="bottom", fontsize=8.5, color=PURP, fontweight="bold")
+        ax.set_xlim(-45, SPAN + 30); ax.set_ylim(-55, SPAN + 45); ax.set_aspect("equal"); ax.axis("off")
+
+    face(fig.add_axes([0.0, 0.03, 0.31, 0.88]), False, "Up slab: S0, S2, S4, S6 (seen from the front)")
+    face(fig.add_axes([0.31, 0.03, 0.31, 0.88]), True, "Down slab: S1, S3, S5, S7 (seen from the front)")
+
+    # seen from the right-hand side: y (front -> back) across, z up
+    ax = fig.add_axes([0.64, 0.42, 0.35, 0.5])
+    ax.set_title("Seen from the right: 4 outputs, each feeding a pair", fontweight="bold", fontsize=10.5)
+    ax.add_patch(Rectangle((-25, -70), 8 * PITCH + 20, 40, fc=WOOD, ec="#a0815a", lw=1))
+    ax.text(PITCH * 3.5, -50, "base", ha="center", va="center", fontsize=8.5)
+    for s in range(N):
+        y = PITCH * s
+        ax.plot([y, y], [-30, SPAN], color=FAINT, lw=4, solid_capstyle="butt", zorder=1)
+        ax.text(y, SPAN + 30, f"S{s}", ha="center", fontsize=8, color=MUTED)
+        ax.annotate("", xy=(y, SPAN - 12 if not is_down(s) else 8), xytext=(y, 8 if not is_down(s) else SPAN - 12),
+                    arrowprops=dict(arrowstyle="-|>", color=GRN, lw=1.6, mutation_scale=12), zorder=2)
+    for p in range(N // 2):
+        y0, y1 = PITCH * 2 * p, PITCH * (2 * p + 1)
+        ax.plot([y0, y0 + 2, y1 - 2, y1], [SPAN - 4, SPAN + 8, SPAN + 8, SPAN - 4], color=PURP, lw=2, zorder=3)
+        ax.plot([y0, y0], [-30, -62], color=PURP, lw=2, zorder=3)
+        ax.text(y0, -66, f"GPIO {16 + p}", ha="center", va="top", fontsize=7.5, color=PURP, rotation=90)
+    ax.text(PITCH * 3.5, SPAN + 46, "bridge at the top-right corner, front slab → back slab", ha="center", fontsize=8.5, color=PURP)
+    ax.text(-30, SPAN / 2, "front", rotation=90, ha="right", va="center", fontsize=8, color=MUTED)
+    ax.text(PITCH * 7 + 22, SPAN / 2, "back", rotation=90, ha="left", va="center", fontsize=8, color=MUTED)
+    ax.set_xlim(-45, PITCH * 7 + 35); ax.set_ylim(-110, SPAN + 55); ax.set_aspect("equal"); ax.axis("off")
+
+    # the bridge from above, at the top-right corner of a pair
+    ax = fig.add_axes([0.64, 0.02, 0.35, 0.36])
+    ax.set_title("The bridge, from above (top row, right end)", fontweight="bold", fontsize=10.5)
+    for s, ys in ((0, 0), (1, PITCH)):
+        for i in (N - 2, N - 1):
+            x = led_x(i)
+            ax.add_patch(Circle((x, ys), LED_D / 2, fc="#f6f8fa", ec=MUTED, lw=0.8, zorder=1))
+            for name, ly in LEG_Y.items():
+                ax.add_patch(Circle((x, ys + ly), 0.45, fc=LEGC[name], ec="none", zorder=3))
+        ax.plot([led_x(N - 3), VDD_X[1]], [ys + RAIL_Y[0]] * 2, color=RED, lw=1, zorder=0, alpha=0.6)
+        ax.plot([led_x(N - 3), GND_X[2]], [ys + RAIL_Y[1]] * 2, color=BLK, lw=1, zorder=0, alpha=0.6)
+        ax.text(led_x(N - 3) - 3, ys, f"S{s}" + (" (up)" if s == 0 else " (down)"), ha="right", va="center", fontsize=8.5)
+    y0, y1 = LEG_Y["DOUT"], PITCH + LEG_Y["DIN"]
+    ax.plot([SPAN, SPAN + 1.5, SPAN + 1.5, SPAN], [y0, y0 + 1.5, y1 - 1.5, y1], color=PURP, lw=2.2, zorder=4)
+    ax.annotate("", xy=(SPAN + 6, y1), xytext=(SPAN + 6, y0), arrowprops=dict(arrowstyle="<->", color=INK, lw=0.7))
+    ax.text(SPAN + 8, (y0 + y1) / 2, f"{y1 - y0:.0f} mm between the legs:\none {LINK_CUT} mm link piece,\n"
+            f"{LINK_H}–{DATA_TRIM} mm under the rims,\nclear of the rails (12 mm)", va="center", fontsize=8)
+    ax.text(SPAN - 2, y0 + 1, "DOUT", ha="right", va="bottom", fontsize=7.5, color=GRN)
+    ax.text(SPAN - 2, y1 - 1, "DIN", ha="right", va="top", fontsize=7.5, color=BLUE)
+    ax.text(led_x(N - 3) - 30, -10, "front", fontsize=8, color=MUTED); ax.text(led_x(N - 3) - 30, PITCH + 6, "back", fontsize=8, color=MUTED)
+    ax.set_xlim(led_x(N - 3) - 32, SPAN + 62); ax.set_ylim(-12, PITCH + 12); ax.set_aspect("equal"); ax.axis("off")
+
+    fig.text(0.01, 0.0, "Build 32 L rows and 32 R rows. An up slab stacks them L, R, L, R … from the bottom; a down slab R, L, R, L …. "
+             "Jumpers sit in the same places on both. WLED: one bus of 128 per pair; the odd slab's panel starts top-right.",
+             fontsize=9, color=INK)
+    fig.savefig(OUT / "cube-slab-pair.png", dpi=100, bbox_inches="tight", facecolor="white")
     plt.close(fig)
 
 
@@ -479,7 +583,7 @@ def base_layout():
                  fontweight="bold", fontsize=10.5)
     draw_base(ax, lw=1.1)
     ax.set_xlim(-160, 160); ax.set_ylim(-160, 160); ax.set_aspect("equal"); ax.axis("off")
-    ax.text(-150, -158, "Per slab: GND at x = −125, 0, +125 · VDD at −120, +120 · DIN at +112 (x from the centre)",
+    ax.text(-150, -158, "Per slab: GND at x = −125, 0, +125 · VDD at −120, +120 · DIN at +112 on the up slabs (↑) only (x from the centre)",
             fontsize=8, color=MUTED, va="bottom")
 
     # --- plan of one slab line's terminals, the three clusters drawn close together --------------
@@ -683,11 +787,11 @@ def row_jig_page(pdf):
             fontweight="bold", va="bottom")
     gx = cx - 132
     ax.add_patch(Rectangle((gx, y), LINK_CUT, 3, fc=GRN, ec="none"))
-    ax.text(gx + LINK_CUT + 2, y + 1.5, f"data link {LINK_CUT} mm (×448)", va="center", fontsize=7)
+    ax.text(gx + LINK_CUT + 2, y + 1.5, f"data link {LINK_CUT} mm (×448, +4 bridges)", va="center", fontsize=7)
     ax.add_patch(Rectangle((gx + 110, y), JUMP_CUT, 3, fc=PURP, ec="none"))
     ax.text(gx + 112 + JUMP_CUT, y + 1.5, f"row jumper {JUMP_CUT} mm (×56)", va="center", fontsize=7)
     ax.text(gx, y - 6, f"Longer pieces: VDD rail {RAIL_CUT['VDD']:.0f} mm (×64) · GND rail {RAIL_CUT['GND']:.0f} mm (×64) · "
-            f"vertical {VERT_CUT:.0f} mm in 22 SWG (×40) · DIN lead {DIN_CUT} mm (×8). All in bare copper. Mark these on a board with a steel rule.",
+            f"vertical {VERT_CUT:.0f} mm in 22 SWG (×40) · DIN lead {DIN_CUT} mm (×4, up slabs). All in bare copper. Mark these on a board with a steel rule.",
             fontsize=7, va="top")
     page_furniture(ax, "RGB LED Cube · jig templates · sheet 1: row jig, assembly comb, cut gauges")
     pdf.savefig(fig); plt.close(fig)
@@ -703,6 +807,6 @@ def templates():
 
 
 if __name__ == "__main__":
-    pinout(); row_build(); row_jig(); slab_frame(); jumper(); base_layout(); templates()
-    print(f"wrote 6 PNGs and cube-jig-templates.pdf to {OUT}")
+    pinout(); row_build(); row_jig(); slab_frame(); jumper(); slab_pair(); base_layout(); templates()
+    print(f"wrote 7 PNGs and cube-jig-templates.pdf to {OUT}")
     print(f"cut lengths: link {LINK_CUT}, VDD rail {RAIL_CUT['VDD']:.0f}, GND rail {RAIL_CUT['GND']:.0f}, vertical {VERT_CUT:.0f}")
