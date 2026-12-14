@@ -8,7 +8,7 @@ Writes:
   cube-row-jig.png         the row jig and its spacers, dimensioned
   cube-slab-frame.png      the slab frame with a slab in it: blocks, verticals, caps, jumpers, legs
   cube-jumper.png          the bare row-to-row jumper and DIN lead, stepped out of the slab to clear the rails
-  cube-base-layout.png     base top view with every leg hole, and the supply-height side section
+  cube-base-layout.png     base top view with every leg hole, and the supply-height side section (LRS-100-5, 65 mm base)
   cube-jig-templates.pdf   print at 100 %: row jig + comb, slab frame (A4 tiles), base top (A4 tiles)
 
 Every dimension lives in the constants below, so a change of pitch or leg position redraws everything.
@@ -56,6 +56,7 @@ LINK_CUT = 34
 RAIL_CUT = {"VDD": VDD_X[1] - VDD_X[0] + 10, "GND": GND_X[2] - GND_X[0] + 10}
 VERT_CUT = VERT_TOP - LEG_END + 5
 BASE, WALL = 300, 12
+BASE_H, TERM_H, SUPPLY_H = 65, 15, 30   # base height; leg terminals under the top; LRS-100-5 height
 
 INK, MUTED, FAINT = "#1f2328", "#6e7781", "#d0d7de"
 RED, BLK, BLUE, GRN, GOLD, PURP, WOOD = "#cf222e", "#24292f", "#0969da", "#1a7f37", "#bf8700", "#8250df", "#e9d3b0"
@@ -497,18 +498,20 @@ def base_layout():
     ax2.set_xlim(-160, 160); ax2.set_ylim(-36, 40); ax2.set_aspect("equal"); ax2.axis("off")
 
     ax3 = fig.add_axes([0.55, 0.02, 0.43, 0.44])
-    ax3.set_title("Side section: measure the supply before fixing the base height", fontsize=10, fontweight="bold")
-    for ox, H, ok in ((0, 63, False), (120, 90, True)):
+    ax3.set_title("Side section: the supply has to fit under the leg terminals", fontsize=10, fontweight="bold")
+    H = BASE_H
+    for ox, sup_h, label, ok in ((0, 50, "40 A cage supply 50 mm", False), (120, SUPPLY_H, f"LRS-100-5 {SUPPLY_H} mm", True)):
+        c = GRN if ok else RED
         ax3.add_patch(Rectangle((ox, 0), 100, H, fc="#f6f8fa", ec=INK, lw=1.4))
         ax3.add_patch(Rectangle((ox, H - 6), 100, 6, fc="#57606a", ec="none"))
-        ax3.add_patch(Rectangle((ox + 6, H - 6 - 15), 88, 15, fc="#9ec5fe", ec="none"))
-        ax3.text(ox + 50, H - 13.5, "terminals ~15 mm", ha="center", va="center", fontsize=7.5)
-        ax3.add_patch(Rectangle((ox + 12, 2), 76, 50, fc="#fde8e8" if not ok else "#e6f4ea", ec=RED if not ok else GRN, lw=1.2))
-        ax3.text(ox + 50, 25, "supply 50 mm", ha="center", va="center", fontsize=8, color=RED if not ok else GRN)
+        ax3.add_patch(Rectangle((ox + 6, H - 6 - TERM_H), 88, TERM_H, fc="#9ec5fe", ec="none"))
+        ax3.text(ox + 50, H - 6 - TERM_H / 2, f"terminals ~{TERM_H} mm", ha="center", va="center", fontsize=7.5)
+        ax3.add_patch(Rectangle((ox + 12, 3), 76, sup_h, fc="#e6f4ea" if ok else "#fde8e8", ec=c, lw=1.2))
+        ax3.text(ox + 50, 3 + sup_h / 2, label, ha="center", va="center", fontsize=7.5, color=c)
         for i in range(8):
             ax3.plot([ox + 8 + i * 12] * 2, [H, H + 20], color=INK, lw=0.8)
-        ax3.text(ox + 50, H + 23, f"{H} mm base", ha="center", fontsize=9, fontweight="bold", color=RED if not ok else GRN)
-        ax3.text(ox + 50, -6, "clash" if not ok else "fits", ha="center", va="top", fontsize=8.5, color=RED if not ok else GRN)
+        ax3.text(ox + 50, H + 23, f"{H} mm base", ha="center", fontsize=9, fontweight="bold", color=INK)
+        ax3.text(ox + 50, -6, "fits" if ok else "clash (fan, too tall)", ha="center", va="top", fontsize=8.5, color=c)
     ax3.set_xlim(-5, 225); ax3.set_ylim(-16, 120); ax3.set_aspect("equal"); ax3.axis("off")
     fig.savefig(OUT / "cube-base-layout.png", dpi=110, bbox_inches="tight", facecolor="white")
     plt.close(fig)
